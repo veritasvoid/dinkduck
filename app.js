@@ -1,9 +1,10 @@
-import { planRounds } from './scheduler.js?v=5';
-import { createStore } from './store.js?v=5';
+import { planRounds } from './scheduler.js?v=6';
+import { createStore } from './store.js?v=6';
 
 // ---------- Constants ----------
 const TZ = 'America/Phoenix';
 const LOCATIONS = ['Barney Farms', 'Frontier Family Park'];
+const ME_KEY = 'dinkduck.me'; // kept on this phone forever, survives the midnight reset
 const LOOKAHEAD = 3; // always keep at least this many upcoming rounds planned
 
 // ---------- Helpers ----------
@@ -41,6 +42,10 @@ let tab = 'live';
 let draft = { location: LOCATIONS[0], courts: 2, rounds: null, names: [] };
 let sheetState = null;
 let pendingRender = false;
+let me = (() => { try { return localStorage.getItem(ME_KEY) || ''; } catch { return ''; } })();
+const setMe = n => { me = n.trim().replace(/\s+/g, ' ').slice(0, 30); try { localStorage.setItem(ME_KEY, me); } catch {} };
+const isMe = id => !!me && name(id).toLowerCase() === me.toLowerCase();
+const nm = id => (isMe(id) ? `<span class="me-name">${esc(name(id))}</span>` : esc(name(id)));
 let hadSession = false;
 
 const name = id => S?.players?.[id]?.name ?? '?';
@@ -151,18 +156,21 @@ function render(force = false) {
   pendingRender = false;
   document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   $('#where').textContent = S ? `${S.location} · ${S.courts} court${S.courts > 1 ? 's' : ''}` : 'No game yet today';
+  const meChip = $('#me-chip');
+  meChip.textContent = me ? me : 'Who are you?';
+  meChip.classList.toggle('sel', !!me);
   const v = $('#view');
   v.innerHTML = ({ live: viewLive, standings: viewStandings, players: viewPlayers })[tab]();
   if (sheetState) renderSheet();
 }
 
-function teamNames(ids) { return ids.map(id => `<div>${esc(name(id))}</div>`).join(''); }
+function teamNames(ids) { return ids.map(id => `<div>${nm(id)}</div>`).join(''); }
 
 function gameCard(g, ri, gi, big = true) {
   const done = isScored(g);
   const aWin = done && g.score.a > g.score.b, bWin = done && g.score.b > g.score.a;
   const foot = done
-    ? `Final${g.score.at ? ` · ${clock(g.score.at)}` : ''}`
+    ? `Final${g.score.at ? ` · ${clock(g.score.at)}` : ''}${g.score.by ? ` · ${esc(g.score.by)}` : ''}`
     : '<span class="tap">Tap to enter score</span>';
   return `
   <button class="card game pop" data-score="${ri}:${gi}" aria-label="Court ${g.court} score">
@@ -191,28 +199,34 @@ function viewLive() {
   const r = rounds[ci];
   const upcoming = rounds.slice(ci + 1).map((x, k) => roundCard(x, ci + 1 + k, 'next')).join('');
   const done = rounds.slice(0, ci).map((x, k) => roundCard(x, k, 'past')).reverse().join('');
+  const mine = me && r.games.find(g => [...g.a, ...g.b].some(isMe));
+  const myLine = !me ? `<button class="note" data-act="who" style="display:block;width:100%;text-align:left;margin-bottom:16px">Tap to pick your name, so your games stand out. Your phone remembers it.</button>`
+    : mine ? `<div class="note" style="margin-bottom:16px">${esc(me)}, you're on <b>Court ${mine.court}</b> this round.</div>`
+    : r.byes.some(isMe) ? `<div class="note" style="margin-bottom:16px">${esc(me)}, you're sitting out this round.</div>` : '';
   return `
   <div class="hero">
     <div><div class="live caps"><i></i>Live now</div><div class="xl b" style="margin-top:8px">Round ${ci + 1}</div></div>
     <div class="muted">${ci} played</div>
   </div>
+  ${myLine}
   <section class="stack">${r.games.map((g, gi) => gameCard(g, ci, gi)).join('')}</section>
-  ${r.byes.length ? `<section><div class="sec-h"><span class="caps">Sitting out</span></div><div class="chips">${r.byes.map(p => `<span class="chip">${esc(name(p))}</span>`).join('')}</div></section>` : ''}
+  ${r.byes.length ? `<section><div class="sec-h"><span class="caps">Sitting out</span></div><div class="chips">${r.byes.map(p => `<span class="chip">${nm(p)}</span>`).join('')}</div></section>` : ''}
   ${upcoming ? `<section><div class="sec-h"><span class="caps">Coming up</span><span class="xs muted">Changes if someone joins or leaves</span></div><div class="stack">${upcoming}</div></section>` : ''}
-  ${done ? `<section><div class="sec-h"><span class="caps">Finished</span><span class="xs muted">Tap a game to fix its score</span></div><div class="stack">${done}</div></section>` : ''}`;
+  ${done ? `<section><div class="sec-h"><span class="caps">Finished</span><span class="xs muted">Tap a game to fix its score</span></div><div class="stack">${done}</div></section>` : ''}
+  <section><button class="btn soft" data-act="end">End day / reset game</button></section>`;
 }
 
 // Compact round card used for upcoming and finished rounds.
 function roundCard(r, ri, kind) {
   return `
     <div class="card round ${kind}">
-      <div class="round-h"><span class="b">Round ${ri + 1}</span>${r.byes.length ? `<span class="xs muted">Sitting out: <b>${r.byes.map(name).map(esc).join(', ')}</b></span>` : ''}</div>
+      <div class="round-h"><span class="b">Round ${ri + 1}</span>${r.byes.length ? `<span class="xs muted">Sitting out: <b>${r.byes.map(nm).join(', ')}</b></span>` : ''}</div>
       ${r.games.map((g, gi) => {
         const done = isScored(g);
         const aw = done && g.score.a > g.score.b;
         const inner = `
           <span class="xs muted" style="width:24px">C${g.court}</span>
-          <span class="t"><div class="${aw ? 'w' : ''}">${g.a.map(name).map(esc).join(' & ')}</div><div class="${done && !aw ? 'w' : ''}">${g.b.map(name).map(esc).join(' & ')}</div></span>
+          <span class="t"><div class="${aw ? 'w' : ''}">${g.a.map(nm).join(' & ')}</div><div class="${done && !aw ? 'w' : ''}">${g.b.map(nm).join(' & ')}</div></span>
           <span class="sc">${done ? `${g.score.a}<br>${g.score.b}` : '<span class="muted xs">vs</span>'}</span>`;
         return kind === 'past' ? `<button class="mini" data-score="${ri}:${gi}">${inner}</button>` : `<div class="mini">${inner}</div>`;
       }).join('')}
@@ -241,13 +255,13 @@ function viewStandings() {
   <section class="hl">
     ${streak && streak.best > 1 ? `<div class="card"><div class="caps">Hot streak</div><div class="lg b" style="margin-top:8px">${esc(name(streak.id))}</div><div class="xs muted">${streak.best} wins in a row</div></div>` : ''}
     ${scorer ? `<div class="card"><div class="caps">Most points</div><div class="lg b" style="margin-top:8px">${esc(name(scorer.id))}</div><div class="xs muted">${scorer.pf} points scored</div></div>` : ''}
-    ${biggest ? `<div class="card" style="grid-column:1/-1"><div class="caps">Biggest win</div><div class="lg b" style="margin-top:8px">${biggest.a}-${biggest.b}</div><div class="xs muted">${biggest.win.map(name).map(esc).join(' & ')} in round ${biggest.round}</div></div>` : ''}
+    ${biggest ? `<div class="card" style="grid-column:1/-1"><div class="caps">Biggest win</div><div class="lg b" style="margin-top:8px">${biggest.a}-${biggest.b}</div><div class="xs muted">${biggest.win.map(nm).join(' & ')} in round ${biggest.round}</div></div>` : ''}
   </section>
   <section>
     <div class="sec-h"><span class="caps">Leaderboard</span><span class="xs muted">Ranked by win %, then point diff</span></div>
     <div class="card" style="overflow:hidden">
       <table class="table">
-        <thead><tr><th>#</th><th>Player</th><th>W-L</th><th>Win %</th><th>+/-</th></tr></thead>
+        <thead><tr class="${isMe(r.id) ? 'me' : ''}"><th>#</th><th>Player</th><th>W-L</th><th>Win %</th><th>+/-</th></tr></thead>
         <tbody>${rows.map((r, i) => `
           <tr><td>${i + 1}</td><td>${esc(name(r.id))}</td><td>${r.w}-${r.l}</td><td>${r.gp ? Math.round(r.pct * 100) + '%' : '–'}</td><td>${signed(r.diff)}</td></tr>`).join('')}
         </tbody>
@@ -305,7 +319,7 @@ function viewPlayers() {
   <section class="stack">
     <button class="btn plain" data-act="reshuffle">${anyScore(S.rounds) ? 'Reshuffle upcoming rounds' : 'Reshuffle all rounds'}</button>
     ${S.rounds[ci] && !S.rounds[ci].games.some(isScored) && anyScore(S.rounds) ? `<button class="btn plain" data-act="reshuffle-current">Reshuffle round ${ci + 1} too</button>` : ''}
-    <button class="btn soft" data-act="end">End today's game</button>
+    <button class="btn soft" data-act="end">End day / reset game</button>
     <p class="xs muted" style="margin:0 4px">Everything clears on its own at midnight (Arizona time).</p>
   </section>`;
 }
@@ -356,9 +370,20 @@ function renderSheet() {
     if (focused) { const el = sh.querySelector(`input[data-side="${focused}"]`); if (el) { el.focus(); const v = el.value; el.setSelectionRange(v.length, v.length); } }
   } else if (sheetState.type === 'confirm-end') {
     sh.innerHTML = `<div class="wrap"><div class="grab"></div>
-      <div class="lg b">End today's game?</div>
-      <p class="muted">This clears every player, score and round for everyone. It can't be undone.</p>
-      <div class="stack"><button class="btn" data-act="end-yes">Yes, clear everything</button><button class="btn plain" data-act="close">Keep playing</button></div></div>`;
+      <div class="lg b">End the day or start over?</div>
+      <p class="muted">This changes it for everyone and can't be undone.</p>
+      <div class="stack">
+        <button class="btn" data-act="end-yes">End day: clear everything</button>
+        <button class="btn green" data-act="restart">Start over with the same players</button>
+        <button class="btn plain" data-act="close">Keep playing</button>
+      </div></div>`;
+  } else if (sheetState.type === 'me') {
+    const names = S ? Object.values(S.players).sort((x, y) => x.order - y.order).map(p => p.name) : [];
+    sh.innerHTML = `<div class="wrap"><div class="grab"></div>
+      <div class="lg b">Who are you?</div>
+      <p class="muted">Your games get highlighted. This phone remembers your name for every game day.</p>
+      ${names.length ? `<div class="chips">${names.map(n => `<button class="chip ${me && n.toLowerCase() === me.toLowerCase() ? 'sel' : 'ghost'}" data-me="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}
+      <form class="field" data-form="me" style="margin-top:16px"><input name="n" placeholder="Or type your name" value="${esc(me)}" autocomplete="off" autocapitalize="words"><button class="btn green" type="submit">Save</button></form></div>`;
   }
 }
 
@@ -398,6 +423,8 @@ document.addEventListener('click', e => {
   if (d.loc) { draft.location = d.loc; return render(); }
   if (d.courts) { draft.courts = +d.courts; return render(); }
   if (d.del) { draft.names.splice(+d.del, 1); return render(); }
+  if (t.id === 'me-chip') return openSheet({ type: 'me' });
+  if (d.me) { setMe(d.me); closeSheet(); render(true); return; }
   if (d.score) { const [ri, gi] = d.score.split(':').map(Number); return openSheet({ type: 'score', ri, gi }); }
   if (d.bump) { const [side, by] = d.bump.split(':'); sheetState[side] = Math.max(0, Math.min(99, (sheetState[side] ?? 0) + +by)); sheetState.force = false; return renderSheet(); }
   if (d.eleven) {
@@ -422,6 +449,13 @@ document.addEventListener('click', e => {
     case 'reshuffle': return mutate(s => (s ? replan(s, { includeCurrent: !anyScore(s.rounds) }) : undefined), 'Rounds reshuffled');
     case 'reshuffle-current': return mutate(s => (s ? replan(s, { includeCurrent: true }) : undefined), 'Round reshuffled');
     case 'end': return openSheet({ type: 'confirm-end' });
+    case 'who': return openSheet({ type: 'me' });
+    case 'restart': closeSheet(); return mutate(s => {
+      if (!s) return;
+      s.rounds = [];
+      for (const p of Object.values(s.players)) p.active = p.active !== false;
+      return replan(s, { includeCurrent: true });
+    }, 'Fresh start, same crew').then(() => { tab = 'live'; window.scrollTo(0, 0); render(true); });
     case 'end-yes': closeSheet(); return mutate(() => null, 'Cleared. See you next time!').then(() => { tab = 'live'; render(true); });
     case 'save-score': return saveScore();
     case 'clear-score': {
@@ -435,7 +469,7 @@ function saveScore() {
   const { ri, gi, a, b, force } = sheetState;
   if (a == null || b == null) return;
   if (scoreProblem(a, b) && !force) { sheetState.force = true; return renderSheet(); }
-  const score = { a, b, at: Date.now() };
+  const score = { a, b, at: Date.now(), ...(me ? { by: me } : {}) };
   closeSheet();
   store.setPath(`rounds/${ri}/games/${gi}/score`, score)
     .then(() => { toast('Score saved'); extendSoon(); })
@@ -464,6 +498,8 @@ document.addEventListener('submit', e => {
     input.value = '';
     render(true);
     $('#add-name')?.focus();
+  } else if (kind === 'me') {
+    if (raw.trim()) { setMe(raw); closeSheet(); render(true); }
   } else if (kind === 'late-add') {
     const add = splitNames(raw);
     input.value = ''; input.blur();
