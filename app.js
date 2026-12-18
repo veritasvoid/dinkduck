@@ -1,5 +1,5 @@
-import { planRounds } from './scheduler.js?v=3';
-import { createStore } from './store.js?v=3';
+import { planRounds } from './scheduler.js?v=4';
+import { createStore } from './store.js?v=4';
 
 // ---------- Constants ----------
 const TZ = 'America/Phoenix';
@@ -42,6 +42,7 @@ let draft = { location: LOCATIONS[0], courts: 2, rounds: null, names: [] };
 let me = (() => { try { return localStorage.getItem(ME_KEY) || ''; } catch { return ''; } })();
 let sheetState = null;
 let pendingRender = false;
+let hadSession = false;
 
 const name = id => S?.players?.[id]?.name ?? '?';
 const activeIds = s => Object.entries(s.players).filter(([, p]) => p.active).sort((a, b) => a[1].order - b[1].order).map(([id]) => id);
@@ -420,15 +421,16 @@ function startGame() {
   names.forEach((n, i) => { players[uid() + i] = { name: n, active: true, order: i }; });
   const s = { day: today(), location: draft.location, courts: draft.courts, totalRounds: draft.rounds ?? defaultRounds(names.length, draft.courts), players, rounds: [], createdAt: Date.now() };
   replan(s, { includeCurrent: true });
-  mutate(cur => (cur ? undefined : s), 'Game on!').then(() => { tab = 'live'; render(); });
+  document.activeElement?.blur();
+  mutate(cur => (cur ? undefined : s), 'Game on!').then(() => { tab = 'live'; render(true); });
 }
 
 document.addEventListener('click', e => {
   const t = e.target.closest('button, [data-score]');
   if (!t) { if (e.target.id === 'scrim') closeSheet(); return; }
   const d = t.dataset;
-  if (d.tab) { tab = d.tab; window.scrollTo(0, 0); render(); return; }
-  if (d.go) { tab = d.go; window.scrollTo(0, 0); render(); return; }
+  if (d.tab) { tab = d.tab; window.scrollTo(0, 0); render(true); return; }
+  if (d.go) { tab = d.go; window.scrollTo(0, 0); render(true); return; }
   if (t.id === 'me-chip') return openSheet({ type: 'me' });
   if (d.loc) { draft.location = d.loc; return render(); }
   if (d.courts) { draft.courts = +d.courts; return render(); }
@@ -461,7 +463,7 @@ document.addEventListener('click', e => {
     case 'reshuffle': return mutate(s => (s ? replan(s, { includeCurrent: !anyScore(s.rounds) }) : undefined), 'Rounds reshuffled');
     case 'reshuffle-current': return mutate(s => (s ? replan(s, { includeCurrent: true }) : undefined), 'Round reshuffled');
     case 'end': return openSheet({ type: 'confirm-end' });
-    case 'end-yes': closeSheet(); return mutate(() => null, 'Cleared. See you next time!').then(() => { tab = 'live'; render(); });
+    case 'end-yes': closeSheet(); return mutate(() => null, 'Cleared. See you next time!').then(() => { tab = 'live'; render(true); });
     case 'save-score': return saveScore();
     case 'clear-score': {
       const { ri, gi } = sheetState; closeSheet();
@@ -545,7 +547,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
     S = s && s.day === today() ? s : null;
     if (s && !S) store.update(cur => (cur && cur.day !== today() ? null : undefined)).catch(() => {});
     if (!S && tab !== 'players' && tab !== 'live') tab = 'live';
-    render();
+    const changedShape = !!S !== hadSession; hadSession = !!S;
+    render(changedShape);
   });
   render();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
