@@ -1,11 +1,11 @@
-// Paste your Firebase web app config here to turn on live sync across phones.
-// Leave it as null to run on this device only (handy for trying things out).
-export const FIREBASE_CONFIG = null;
-// Example:
-// export const FIREBASE_CONFIG = {
-//   apiKey: "...",
-//   authDomain: "your-project.firebaseapp.com",
-//   databaseURL: "https://your-project-default-rtdb.firebaseio.com",
-//   projectId: "your-project",
-//   appId: "...",
-// };
+// Firebase web config for live sync. These values are public identifiers (safe in a web page);
+// access is controlled by the database rules in database.rules.json.
+export const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyCHCG3VRaRtS63R9rcCVHSbP1SF2EnxmxA",
+  authDomain: "dinkduck-34cfa.firebaseapp.com",
+  databaseURL: "https://dinkduck-34cfa-default-rtdb.firebaseio.com",
+  projectId: "dinkduck-34cfa",
+  storageBucket: "dinkduck-34cfa.firebasestorage.app",
+  messagingSenderId: "833728943722",
+  appId: "1:833728943722:web:10021b12fe99cf6d86dc13",
+};

@@ -1,5 +1,5 @@
 // Network first so everyone gets the latest version; the cache only covers being offline.
-const CACHE = 'dinkduck-v1';
+const CACHE = 'dinkduck-v2';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'scheduler.js', 'store.js', 'config.js', 'vendor/firebase.js',
   'manifest.webmanifest', 'icons/logo-256.png', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 
