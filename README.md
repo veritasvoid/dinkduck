@@ -31,3 +31,6 @@ Without a config the app runs on one device only, which is handy for trying it o
 ## Hosting (GitHub Pages)
 
 Push these files to the root of a public repo, then Settings > Pages > Deploy from branch > `main` / root.
+
+## Shipping an update
+Bump the `?v=` number in index.html, app.js, store.js and sw.js (and the cache name in sw.js) so phones pick up the new files.

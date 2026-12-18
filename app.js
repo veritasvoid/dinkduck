@@ -1,5 +1,5 @@
-import { planRounds } from './scheduler.js';
-import { createStore } from './store.js';
+import { planRounds } from './scheduler.js?v=3';
+import { createStore } from './store.js?v=3';
 
 // ---------- Constants ----------
 const TZ = 'America/Phoenix';
