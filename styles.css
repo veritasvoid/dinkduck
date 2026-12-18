@@ -47,17 +47,19 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 
 /* Top bar */
 .top {
-  position: sticky; top: 0; z-index: 10;
+  position: relative; z-index: 10;
   background: color-mix(in srgb, var(--paper) 88%, transparent);
   backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
   padding-top: var(--safe-t);
   border-bottom: 1px solid var(--line);
 }
-.top .wrap { display: flex; align-items: center; gap: 12px; height: 64px; }
-.top img { width: 44px; height: 44px; }
+.top .wrap { display: flex; align-items: center; gap: 12px; min-height: 96px; padding-top: 8px; }
+.top img { width: 80px; height: 80px; flex: none; filter: drop-shadow(0 4px 8px rgba(101, 86, 81, 0.25)); }
 .brand { font-weight: 800; font-size: 24px; letter-spacing: -0.02em; line-height: 1; }
 .brand span { color: var(--red); }
-.where { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); margin-top: 4px; }
+.where { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); margin-top: 4px; white-space: nowrap; }
+.top .wrap > div:nth-child(2) { min-width: 0; }
+.where span { overflow: hidden; text-overflow: ellipsis; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--tan); flex: none; }
 .dot.on { background: var(--green); box-shadow: 0 0 0 4px rgba(79, 120, 88, 0.18); }
 .dot.off { background: var(--red); }
@@ -257,7 +259,7 @@ nav.tabs button.on { color: var(--red); }
 }
 
 .me-name { background: var(--mustard); border-radius: 6px; padding: 0 4px; margin: 0 -4px; }
-#me-chip { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 36px; }
+#me-chip { max-width: 150px; flex: none; padding: 8px 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 36px; }
 #me-chip.sel { background: var(--mustard); border-color: transparent; color: var(--ink); }
 
 /* Podium */
@@ -273,3 +275,5 @@ nav.tabs button.on { color: var(--red); }
 .p1 .step { height: 128px; background: var(--mustard); color: var(--ink); }
 .p2 .step { height: 96px; background: var(--tan); }
 .p3 .step { height: 72px; background: var(--red); }
+
+.dedication { margin: 0 auto; padding-top: 0; padding-bottom: 12px; min-height: 0 !important; display: block !important; font-size: 13px; font-style: italic; color: var(--muted); }

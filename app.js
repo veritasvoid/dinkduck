@@ -1,5 +1,5 @@
-import { planRounds } from './scheduler.js?v=7';
-import { createStore } from './store.js?v=7';
+import { planRounds } from './scheduler.js?v=9';
+import { createStore } from './store.js?v=9';
 
 // ---------- Constants ----------
 const TZ = 'America/Phoenix';
@@ -155,9 +155,9 @@ function render(force = false) {
   if (!force && active && $('#view').contains(active) && active.tagName === 'INPUT') { pendingRender = true; return; }
   pendingRender = false;
   document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
-  $('#where').textContent = S ? `${S.location} · ${S.courts} court${S.courts > 1 ? 's' : ''}` : 'No game yet today';
+  $('#where').textContent = S ? S.location : 'No game yet today';
   const meChip = $('#me-chip');
-  meChip.textContent = me ? me : 'Who are you?';
+  meChip.textContent = me ? me : 'Pick name';
   meChip.classList.toggle('sel', !!me);
   const v = $('#view');
   v.innerHTML = ({ live: viewLive, standings: viewStandings, players: viewPlayers })[tab]();
@@ -419,7 +419,7 @@ function startGame() {
   const s = { day: today(), location: draft.location, courts: draft.courts, players, rounds: [], createdAt: Date.now() };
   replan(s, { includeCurrent: true });
   document.activeElement?.blur();
-  mutate(cur => (cur ? undefined : s), 'Game on!').then(() => { tab = 'live'; render(true); });
+  mutate(cur => (cur ? undefined : s), 'Game on!').then(() => { tab = 'live'; render(true); window.scrollTo(0, 0); });
 }
 
 document.addEventListener('click', e => {
@@ -464,7 +464,7 @@ document.addEventListener('click', e => {
       for (const p of Object.values(s.players)) p.active = p.active !== false;
       return replan(s, { includeCurrent: true });
     }, 'Fresh start, same crew').then(() => { tab = 'live'; window.scrollTo(0, 0); render(true); });
-    case 'end-yes': closeSheet(); return mutate(() => null, 'Cleared. See you next time!').then(() => { tab = 'live'; render(true); });
+    case 'end-yes': closeSheet(); return mutate(() => null, 'Cleared. See you next time!').then(() => { tab = 'live'; render(true); window.scrollTo(0, 0); });
     case 'save-score': return saveScore();
     case 'clear-score': {
       const { ri, gi } = sheetState; closeSheet();
