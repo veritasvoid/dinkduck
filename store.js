@@ -1,6 +1,6 @@
 // Storage adapter: Firebase Realtime Database when configured, else this device only.
 // Same tiny API either way: subscribe(cb), update(fn), setPath(path, value), mode.
-import { FIREBASE_CONFIG } from './config.js?v=6';
+import { FIREBASE_CONFIG } from './config.js?v=7';
 
 const ROOT = 'dinkduck/session';
 
@@ -13,7 +13,7 @@ export async function createStore() {
 }
 
 async function firebaseStore(cfg) {
-  const fb = await import('./vendor/firebase.js?v=6');
+  const fb = await import('./vendor/firebase.js?v=7');
   const app = fb.initializeApp(cfg);
   const db = fb.getDatabase(app);
   const root = fb.ref(db, ROOT);

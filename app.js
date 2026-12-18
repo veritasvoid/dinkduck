@@ -1,5 +1,5 @@
-import { planRounds } from './scheduler.js?v=6';
-import { createStore } from './store.js?v=6';
+import { planRounds } from './scheduler.js?v=7';
+import { createStore } from './store.js?v=7';
 
 // ---------- Constants ----------
 const TZ = 'America/Phoenix';
@@ -242,15 +242,8 @@ function viewStandings() {
   const signed = n => (n > 0 ? `<span class="pos">+${n}</span>` : n < 0 ? `<span class="neg">${n}</span>` : '0');
   return `
   <section>
-    <div class="card mvp pad pop">
-      <div class="caps">Top performer today</div>
-      <div class="xl b" style="margin-top:8px">${esc(name(top.id))}</div>
-      <div class="mvp-stats">
-        <div><div class="lg b">${top.w}-${top.l}</div><div class="xs muted">Record</div></div>
-        <div><div class="lg b">${Math.round(top.pct * 100)}%</div><div class="xs muted">Win rate</div></div>
-        <div><div class="lg b">${top.diff > 0 ? '+' : ''}${top.diff}</div><div class="xs muted">Point diff</div></div>
-      </div>
-    </div>
+    <div class="caps" style="margin:0 4px 12px">Top of the day</div>
+    <div class="podium pop">${[1, 0, 2].map(i => rows[i] && rows[i].gp ? podiumSpot(rows[i], i + 1) : '<div></div>').join('')}</div>
   </section>
   <section class="hl">
     ${streak && streak.best > 1 ? `<div class="card"><div class="caps">Hot streak</div><div class="lg b" style="margin-top:8px">${esc(name(streak.id))}</div><div class="xs muted">${streak.best} wins in a row</div></div>` : ''}
@@ -261,13 +254,28 @@ function viewStandings() {
     <div class="sec-h"><span class="caps">Leaderboard</span><span class="xs muted">Ranked by win %, then point diff</span></div>
     <div class="card" style="overflow:hidden">
       <table class="table">
-        <thead><tr class="${isMe(r.id) ? 'me' : ''}"><th>#</th><th>Player</th><th>W-L</th><th>Win %</th><th>+/-</th></tr></thead>
+        <thead><tr><th>#</th><th>Player</th><th>W-L</th><th>Win %</th><th>+/-</th></tr></thead>
         <tbody>${rows.map((r, i) => `
-          <tr><td>${i + 1}</td><td>${esc(name(r.id))}</td><td>${r.w}-${r.l}</td><td>${r.gp ? Math.round(r.pct * 100) + '%' : '–'}</td><td>${signed(r.diff)}</td></tr>`).join('')}
+          <tr class="${isMe(r.id) ? 'me' : ''}"><td>${i + 1}</td><td>${esc(name(r.id))}</td><td>${r.w}-${r.l}</td><td>${r.gp ? Math.round(r.pct * 100) + '%' : '–'}</td><td>${signed(r.diff)}</td></tr>`).join('')}
         </tbody>
       </table>
     </div>
   </section>`;
+}
+
+function podiumSpot(r, place) {
+  const n = name(r.id);
+  const initials = n.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+  return `
+    <div class="spot p${place}">
+      <div class="who">
+        ${place === 1 ? '<svg class="crown-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18h18l-2-10-5 4-2-6-2 6-5-4z" fill="currentColor"/></svg>' : ''}
+        <div class="avatar">${esc(initials)}</div>
+        <div class="b pname">${nm(r.id)}</div>
+        <div class="xs muted">${r.w}-${r.l} · ${r.diff > 0 ? '+' : ''}${r.diff}</div>
+      </div>
+      <div class="step"><span>${place}</span></div>
+    </div>`;
 }
 
 function viewSetup() {

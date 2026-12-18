@@ -1,6 +1,6 @@
 // Network first so everyone gets the latest version; the cache only covers being offline.
-const CACHE = 'dinkduck-v6';
-const SHELL = ['./', 'index.html', 'styles.css?v=6', 'app.js?v=6', 'scheduler.js?v=6', 'store.js?v=6', 'config.js?v=6', 'vendor/firebase.js?v=6',
+const CACHE = 'dinkduck-v7';
+const SHELL = ['./', 'index.html', 'styles.css?v=7', 'app.js?v=7', 'scheduler.js?v=7', 'store.js?v=7', 'config.js?v=7', 'vendor/firebase.js?v=7',
   'manifest.webmanifest', 'icons/logo-256.png', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
