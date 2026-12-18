@@ -1,0 +1,16 @@
+{
+  "name": "Dink&Duck",
+  "short_name": "Dink&Duck",
+  "description": "Pickleball round robin for the crew. Live rounds, scores and standings.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f6ebda",
+  "theme_color": "#f6ebda",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

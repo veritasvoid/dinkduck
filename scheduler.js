@@ -1,0 +1,228 @@
+// Dink&Duck fair-rotation scheduler.
+// Goals, in order: spread sit-outs evenly (and give late arrivals games first),
+// never repeat a partner if it can be avoided, and keep opponents balanced.
+
+// Found by exhaustive search: round i, player i sits out.
+const PERFECT_9 = [[[[1,2],[3,4]],[[5,6],[7,8]]],[[[0,2],[6,8]],[[3,5],[4,7]]],[[[0,1],[5,7]],[[3,8],[4,6]]],[[[0,4],[6,7]],[[1,5],[2,8]]],[[[0,3],[5,8]],[[1,7],[2,6]]],[[[0,6],[1,3]],[[2,7],[4,8]]],[[[0,5],[2,4]],[[1,8],[3,7]]],[[[0,8],[1,4]],[[2,5],[3,6]]],[[[0,7],[2,3]],[[1,6],[4,5]]]];
+
+const key = (a, b) => (a < b ? a + '|' + b : b + '|' + a);
+
+function makeStats(history) {
+  const s = { partner: {}, opp: {}, games: {}, byes: {}, lastBye: {} };
+  history.forEach((r, ri) => applyRound(s, r, ri));
+  return s;
+}
+
+function applyRound(s, r, ri) {
+  for (const g of r.games || []) {
+    const [a1, a2] = g.a, [b1, b2] = g.b;
+    s.partner[key(a1, a2)] = (s.partner[key(a1, a2)] || 0) + 1;
+    s.partner[key(b1, b2)] = (s.partner[key(b1, b2)] || 0) + 1;
+    for (const x of g.a) for (const y of g.b) s.opp[key(x, y)] = (s.opp[key(x, y)] || 0) + 1;
+    for (const p of [...g.a, ...g.b]) s.games[p] = (s.games[p] || 0) + 1;
+  }
+  for (const p of r.byes || []) {
+    s.byes[p] = (s.byes[p] || 0) + 1;
+    s.lastBye[p] = ri;
+  }
+}
+
+function unapplyRound(s, r) {
+  for (const g of r.games) {
+    s.partner[key(g.a[0], g.a[1])]--;
+    s.partner[key(g.b[0], g.b[1])]--;
+    for (const x of g.a) for (const y of g.b) s.opp[key(x, y)]--;
+    for (const p of [...g.a, ...g.b]) s.games[p]--;
+  }
+  for (const p of r.byes) s.byes[p]--;
+}
+
+function shuffle(arr, rnd) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+// All ways to split `ps` (length 4*k) into k games of 2 vs 2.
+function arrangements(ps) {
+  const out = [];
+  const pairings = [];
+  (function match(rest, acc) {
+    if (!rest.length) return pairings.push(acc);
+    const [f, ...others] = rest;
+    others.forEach((o, i) => match(others.filter((_, j) => j !== i), [...acc, [f, o]]));
+  })(ps, []);
+  for (const pr of pairings) {
+    (function games(rest, acc) {
+      if (!rest.length) return out.push(acc);
+      const [f, ...others] = rest;
+      others.forEach((o, i) => games(others.filter((_, j) => j !== i), [...acc, { a: f, b: o }]));
+    })(pr, []);
+  }
+  return out;
+}
+
+const arrCache = new Map();
+function arrangementsFor(ps) {
+  // Cache by size using index placeholders, then map onto real ids.
+  const n = ps.length;
+  if (!arrCache.has(n)) arrCache.set(n, arrangements([...Array(n).keys()]));
+  return arrCache.get(n).map(gs => gs.map(g => ({ a: [ps[g.a[0]], ps[g.a[1]]], b: [ps[g.b[0]], ps[g.b[1]]] })));
+}
+
+function roundCost(s, games) {
+  let partnerRepeats = 0, opp = 0;
+  for (const g of games) {
+    partnerRepeats += (s.partner[key(g.a[0], g.a[1])] || 0) + (s.partner[key(g.b[0], g.b[1])] || 0);
+    for (const x of g.a) for (const y of g.b) {
+      const c = s.opp[key(x, y)] || 0;
+      opp += c * c; // grows fast so repeat opponents get spread out
+    }
+  }
+  return { partnerRepeats, opp, total: partnerRepeats * 1000 + opp };
+}
+
+// Who sits out this round: most games played sits first, then fewest byes,
+// then whoever did not sit last round. Returns several tied options to explore.
+function sitterOptions(s, players, nSit, roundIndex, rnd, maxOptions) {
+  if (nSit <= 0) return [[]];
+  const score = p => [-(s.games[p] || 0), s.byes[p] || 0, s.lastBye[p] === roundIndex - 1 ? 1 : 0];
+  const cmp = (x, y) => { const a = score(x), b = score(y); for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] - b[i]; return 0; };
+  const sorted = shuffle(players, rnd).sort(cmp);
+  const boundary = sorted[nSit - 1];
+  const sure = sorted.filter(p => cmp(p, boundary) < 0);
+  const tied = sorted.filter(p => cmp(p, boundary) === 0);
+  const need = nSit - sure.length;
+  const opts = [];
+  const seen = new Set();
+  for (let t = 0; t < maxOptions * 3 && opts.length < maxOptions; t++) {
+    const pick = shuffle(tied, rnd).slice(0, need).sort();
+    const k = pick.join(',');
+    if (seen.has(k)) continue;
+    seen.add(k);
+    opts.push([...sure, ...pick]);
+  }
+  return opts;
+}
+
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Plan `count` new rounds after `history` for the active `players`.
+ * Returns an array of { games: [{court, a:[id,id], b:[id,id]}], byes: [id] }.
+ */
+export function planRounds({ players, courts, count, history = [], seed = Date.now(), budgetMs = 300 }) {
+  const rnd = mulberry32(seed);
+  // 9 players on 2 courts from a fresh start: use the known perfect schedule
+  // (everyone sits once, partners everyone once, faces everyone twice).
+  if (players.length === 9 && courts >= 2 && history.length === 0) {
+    const ids = shuffle(players, rnd);
+    const perfect = PERFECT_9.map((t, i) => ({
+      games: t.map(([A, B], c) => ({ court: c + 1, a: A.map(x => ids[x]), b: B.map(x => ids[x]) })),
+      byes: [ids[i]],
+    }));
+    const head = perfect.slice(0, count);
+    if (count <= 9) return head;
+    return [...head, ...planRounds({ players, courts, count: count - 9, history: head, seed: seed + 1, budgetMs })];
+  }
+  const s = makeStats(history);
+  const n = players.length;
+  const playing = Math.min(courts, Math.floor(n / 4)) * 4;
+  const nSit = n - playing;
+  if (playing === 0) return Array.from({ length: count }, () => ({ games: [], byes: players.slice() }));
+
+  const deadline = Date.now() + budgetMs;
+  let best = null, bestCost = Infinity, nodes = 0, dfsEnd = Infinity;
+  const cur = [];
+
+  function dfs(depth, costSoFar) {
+    if (costSoFar >= bestCost) return;
+    if (depth === count) {
+      bestCost = costSoFar;
+      best = cur.map(r => ({ games: r.games.map(g => ({ ...g })), byes: r.byes.slice() }));
+      return;
+    }
+    if (Date.now() > dfsEnd && best) return;
+    const ri = history.length + depth;
+    const cands = [];
+    for (const sit of sitterOptions(s, players, nSit, ri, rnd, nSit ? 6 : 1)) {
+      const on = players.filter(p => !sit.includes(p));
+      for (const games of arrangementsFor(shuffle(on, rnd))) {
+        const c = roundCost(s, games);
+        cands.push({ sit, games, c, noise: rnd() });
+      }
+    }
+    cands.sort((x, y) => x.c.total - y.c.total || x.noise - y.noise);
+    // Explore the cheapest few options; deeper search finds perfect schedules.
+    const branch = cands.slice(0, depth < 2 ? 3 : 4);
+    for (const cand of branch) {
+      nodes++;
+      const r = { games: cand.games.map((g, i) => ({ court: i + 1, a: g.a, b: g.b })), byes: cand.sit.slice() };
+      applyRound(s, r, ri);
+      cur.push(r);
+      dfs(depth + 1, costSoFar + cand.c.total);
+      cur.pop();
+      unapplyRound(s, r);
+      if (s.lastBye) for (const p of r.byes) if (s.lastBye[p] === ri) delete s.lastBye[p];
+      if (bestCost === 0) return;
+      if (Date.now() > dfsEnd && best) return;
+    }
+  }
+  // Half the time budget: depth-first search (finds perfect schedules for fresh starts).
+  const dfsDeadline = Date.now() + budgetMs / 2;
+  const realDeadline = deadline;
+  dfsEnd = dfsDeadline;
+  dfs(0, 0);
+  dfsEnd = Infinity;
+  // Other half: many randomized greedy passes, keep the cheapest (good after late arrivals/leavers).
+  while (bestCost > 0 && Date.now() < realDeadline) {
+    const trial = [];
+    let cost = 0;
+    for (let d = 0; d < count && cost < bestCost; d++) {
+      const ri = history.length + d;
+      let pick = null;
+      for (const sit of sitterOptions(s, players, nSit, ri, rnd, nSit ? 4 : 1)) {
+        const on = players.filter(p => !sit.includes(p));
+        for (const games of arrangementsFor(shuffle(on, rnd))) {
+          const c = roundCost(s, games).total + rnd() * 0.9;
+          if (!pick || c < pick.c) pick = { c, sit, games };
+        }
+      }
+      const r = { games: pick.games.map((g, i) => ({ court: i + 1, a: g.a, b: g.b })), byes: pick.sit.slice() };
+      cost += Math.floor(pick.c);
+      applyRound(s, r, ri);
+      trial.push(r);
+    }
+    for (let d = trial.length - 1; d >= 0; d--) {
+      unapplyRound(s, trial[d]);
+      for (const p of trial[d].byes) if (s.lastBye[p] === history.length + d) delete s.lastBye[p];
+    }
+    if (trial.length === count && cost < bestCost) { bestCost = cost; best = trial; }
+  }
+  return best;
+}
+
+// Summary used by tests and the app's "fairness" note.
+export function fairness(rounds, players) {
+  const s = makeStats(rounds);
+  const partnerRepeats = Object.values(s.partner).reduce((t, c) => t + Math.max(0, c - 1), 0);
+  const games = players.map(p => s.games[p] || 0);
+  const opps = [];
+  for (let i = 0; i < players.length; i++) for (let j = i + 1; j < players.length; j++) opps.push(s.opp[key(players[i], players[j])] || 0);
+  return {
+    partnerRepeats,
+    gamesMin: Math.min(...games), gamesMax: Math.max(...games),
+    oppMin: Math.min(...opps), oppMax: Math.max(...opps),
+    byes: players.map(p => s.byes[p] || 0),
+  };
+}

@@ -1,0 +1,22 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "dinkduck": {
+      "session": {
+        ".read": true,
+        ".write": true,
+        "day": { ".validate": "newData.isString() && newData.val().length == 10" },
+        "location": { ".validate": "newData.val() == 'Barney Farms' || newData.val() == 'Frontier Family Park'" },
+        "courts": { ".validate": "newData.val() == 1 || newData.val() == 2" },
+        "totalRounds": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 30" },
+        "players": { "$id": { "name": { ".validate": "newData.isString() && newData.val().length <= 30" } } },
+        "rounds": { "$r": { "games": { "$g": { "score": {
+          "a": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99" },
+          "b": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99" },
+          "by": { ".validate": "newData.isString() && newData.val().length <= 30" }
+        } } } } }
+      }
+    }
+  }
+}
