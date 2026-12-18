@@ -1,10 +1,10 @@
-import { planRounds } from './scheduler.js?v=4';
-import { createStore } from './store.js?v=4';
+import { planRounds } from './scheduler.js?v=5';
+import { createStore } from './store.js?v=5';
 
 // ---------- Constants ----------
 const TZ = 'America/Phoenix';
 const LOCATIONS = ['Barney Farms', 'Frontier Family Park'];
-const ME_KEY = 'dinkduck.me';
+const LOOKAHEAD = 3; // always keep at least this many upcoming rounds planned
 
 // ---------- Helpers ----------
 const $ = s => document.querySelector(s);
@@ -39,7 +39,6 @@ let store;
 let S = null;            // live session (normalized) or null
 let tab = 'live';
 let draft = { location: LOCATIONS[0], courts: 2, rounds: null, names: [] };
-let me = (() => { try { return localStorage.getItem(ME_KEY) || ''; } catch { return ''; } })();
 let sheetState = null;
 let pendingRender = false;
 let hadSession = false;
@@ -72,12 +71,31 @@ function replan(s, { includeCurrent = false } = {}) {
   // If someone left mid-round, swap a sitting player into their unscored game.
   const ci = currentIndex(locked);
   if (locked[ci]) patchLeavers(s, locked[ci], players);
-  const count = Math.max(0, (s.totalRounds || 0) - locked.length);
+  // Plan one full rotation ahead; more rounds get added as play goes on.
+  const count = players.length >= 4 ? Math.max(LOOKAHEAD + 1, defaultRounds(players.length, s.courts)) : 0;
   const plan = count && players.length >= 4
     ? planRounds({ players, courts: s.courts, count, history: locked, seed: Date.now() })
     : [];
   s.rounds = [...locked, ...plan.map(r => ({ games: r.games.map(g => ({ ...g, score: null })), byes: r.byes }))];
   return s;
+}
+
+// Rounds never run out: when few upcoming rounds are left, add another rotation.
+function extend(s) {
+  const ci = currentIndex(s.rounds);
+  const players = activeIds(s);
+  if (players.length < 4 || s.rounds.length - ci - 1 >= LOOKAHEAD) return undefined;
+  const count = Math.max(LOOKAHEAD + 1, defaultRounds(players.length, s.courts));
+  const plan = planRounds({ players, courts: s.courts, count, history: s.rounds, seed: Date.now() });
+  s.rounds = [...s.rounds, ...plan.map(r => ({ games: r.games.map(g => ({ ...g, score: null })), byes: r.byes }))];
+  return s;
+}
+let extending = false;
+function extendSoon() {
+  if (extending || !S || S.rounds.length - currentIndex(S.rounds) - 1 >= LOOKAHEAD) return;
+  extending = true;
+  store.update(cur => { const s = normalize(cur); return s && s.day === today() ? extend(s) : undefined; })
+    .catch(() => {}).finally(() => { extending = false; });
 }
 
 function patchLeavers(s, round, activeList) {
@@ -133,11 +151,8 @@ function render(force = false) {
   pendingRender = false;
   document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   $('#where').textContent = S ? `${S.location} · ${S.courts} court${S.courts > 1 ? 's' : ''}` : 'No game yet today';
-  const meChip = $('#me-chip');
-  meChip.hidden = !S;
-  meChip.textContent = me ? `You: ${me}` : 'Who are you?';
   const v = $('#view');
-  v.innerHTML = ({ live: viewLive, schedule: viewSchedule, standings: viewStandings, players: viewPlayers })[tab]();
+  v.innerHTML = ({ live: viewLive, standings: viewStandings, players: viewPlayers })[tab]();
   if (sheetState) renderSheet();
 }
 
@@ -147,7 +162,7 @@ function gameCard(g, ri, gi, big = true) {
   const done = isScored(g);
   const aWin = done && g.score.a > g.score.b, bWin = done && g.score.b > g.score.a;
   const foot = done
-    ? `Final${g.score.by ? ` · entered by ${esc(g.score.by)}` : ''}${g.score.at ? ` at ${clock(g.score.at)}` : ''}`
+    ? `Final${g.score.at ? ` · ${clock(g.score.at)}` : ''}`
     : '<span class="tap">Tap to enter score</span>';
   return `
   <button class="card game pop" data-score="${ri}:${gi}" aria-label="Court ${g.court} score">
@@ -171,57 +186,37 @@ function emptyState() {
 function viewLive() {
   if (!S) return emptyState();
   const rounds = S.rounds;
-  const ci = currentIndex(rounds);
-  const total = rounds.length;
-  const bar = `<div class="progress">${rounds.map((_, i) => `<b class="${i < ci ? 'done' : i === ci ? 'now' : ''}"></b>`).join('')}</div>`;
-  if (!total) return `<div class="note">Add at least 4 players to build rounds.</div>`;
-  if (ci >= total) {
-    const { top } = computeStats(S);
-    return `
-    <div class="hero"><div><div class="caps">All ${total} rounds done</div><div class="xl b">That's a wrap</div></div></div>
-    ${bar}
-    ${top ? `<div class="card mvp pad pop"><div class="caps">Top performer</div><div class="xl b" style="margin-top:8px">${esc(name(top.id))}</div><div class="mvp-stats"><div><div class="lg b">${top.w}-${top.l}</div><div class="xs muted">Record</div></div><div><div class="lg b">${top.diff > 0 ? '+' : ''}${top.diff}</div><div class="xs muted">Point diff</div></div></div></div>` : ''}
-    <div class="stack" style="margin-top:24px">
-      <button class="btn" data-act="add-round">Play another round</button>
-      <button class="btn plain" data-go="standings">See standings</button>
-    </div>`;
-  }
+  if (!rounds.length) return `<div class="note">Add at least 4 players to build rounds.</div>`;
+  const ci = Math.min(currentIndex(rounds), rounds.length - 1);
   const r = rounds[ci];
-  const next = rounds[ci + 1];
+  const upcoming = rounds.slice(ci + 1).map((x, k) => roundCard(x, ci + 1 + k, 'next')).join('');
+  const done = rounds.slice(0, ci).map((x, k) => roundCard(x, k, 'past')).reverse().join('');
   return `
   <div class="hero">
     <div><div class="live caps"><i></i>Live now</div><div class="xl b" style="margin-top:8px">Round ${ci + 1}</div></div>
-    <div class="muted">of ${total}</div>
+    <div class="muted">${ci} played</div>
   </div>
-  ${bar}
   <section class="stack">${r.games.map((g, gi) => gameCard(g, ci, gi)).join('')}</section>
   ${r.byes.length ? `<section><div class="sec-h"><span class="caps">Sitting out</span></div><div class="chips">${r.byes.map(p => `<span class="chip">${esc(name(p))}</span>`).join('')}</div></section>` : ''}
-  ${next ? `<section><div class="sec-h"><span class="caps">Up next · Round ${ci + 2}</span></div>
-    <div class="card pad">${next.games.map(g => `
-      <div class="next-row"><div><div class="xs muted">Court ${g.court}</div><div class="b">${g.a.map(name).map(esc).join(' & ')}</div></div><span class="vs">vs</span><div style="text-align:right"><div class="xs muted">&nbsp;</div><div class="b">${g.b.map(name).map(esc).join(' & ')}</div></div></div>`).join('')}
-      ${next.byes.length ? `<div class="next-row"><span class="xs muted">Sitting out</span><span class="xs b">${next.byes.map(name).map(esc).join(', ')}</span></div>` : ''}
-    </div></section>` : ''}`;
+  ${upcoming ? `<section><div class="sec-h"><span class="caps">Coming up</span><span class="xs muted">Changes if someone joins or leaves</span></div><div class="stack">${upcoming}</div></section>` : ''}
+  ${done ? `<section><div class="sec-h"><span class="caps">Finished</span><span class="xs muted">Tap a game to fix its score</span></div><div class="stack">${done}</div></section>` : ''}`;
 }
 
-function viewSchedule() {
-  if (!S) return emptyState();
-  const ci = currentIndex(S.rounds);
-  if (!S.rounds.length) return `<div class="note">Add at least 4 players to build rounds.</div>`;
-  return `<div class="sec-h"><span class="caps">All rounds</span><span class="xs muted">Tap a game to edit its score</span></div>
-  <div class="stack">${S.rounds.map((r, ri) => `
-    <div class="card round ${ri === ci ? 'now' : ri < ci ? 'past' : ''}">
-      <div class="round-h"><span class="b">Round ${ri + 1}</span>${ri === ci ? '<span class="live caps"><i></i>Live</span>' : ri < ci ? '<span class="xs muted">Done</span>' : ''}</div>
+// Compact round card used for upcoming and finished rounds.
+function roundCard(r, ri, kind) {
+  return `
+    <div class="card round ${kind}">
+      <div class="round-h"><span class="b">Round ${ri + 1}</span>${r.byes.length ? `<span class="xs muted">Sitting out: <b>${r.byes.map(name).map(esc).join(', ')}</b></span>` : ''}</div>
       ${r.games.map((g, gi) => {
         const done = isScored(g);
         const aw = done && g.score.a > g.score.b;
-        return `<button class="mini" data-score="${ri}:${gi}">
+        const inner = `
           <span class="xs muted" style="width:24px">C${g.court}</span>
           <span class="t"><div class="${aw ? 'w' : ''}">${g.a.map(name).map(esc).join(' & ')}</div><div class="${done && !aw ? 'w' : ''}">${g.b.map(name).map(esc).join(' & ')}</div></span>
-          <span class="sc">${done ? `${g.score.a}<br>${g.score.b}` : '<span class="muted">–</span>'}</span>
-        </button>`;
+          <span class="sc">${done ? `${g.score.a}<br>${g.score.b}` : '<span class="muted xs">vs</span>'}</span>`;
+        return kind === 'past' ? `<button class="mini" data-score="${ri}:${gi}">${inner}</button>` : `<div class="mini">${inner}</div>`;
       }).join('')}
-      ${r.byes.length ? `<div class="mini"><span class="xs muted">Sitting out: <b>${r.byes.map(name).map(esc).join(', ')}</b></span></div>` : ''}
-    </div>`).join('')}</div>`;
+    </div>`;
 }
 
 function viewStandings() {
@@ -254,7 +249,7 @@ function viewStandings() {
       <table class="table">
         <thead><tr><th>#</th><th>Player</th><th>W-L</th><th>Win %</th><th>+/-</th></tr></thead>
         <tbody>${rows.map((r, i) => `
-          <tr class="${me && name(r.id) === me ? 'me' : ''}"><td>${i + 1}</td><td>${esc(name(r.id))}</td><td>${r.w}-${r.l}</td><td>${r.gp ? Math.round(r.pct * 100) + '%' : '–'}</td><td>${signed(r.diff)}</td></tr>`).join('')}
+          <tr><td>${i + 1}</td><td>${esc(name(r.id))}</td><td>${r.w}-${r.l}</td><td>${r.gp ? Math.round(r.pct * 100) + '%' : '–'}</td><td>${signed(r.diff)}</td></tr>`).join('')}
         </tbody>
       </table>
     </div>
@@ -263,13 +258,6 @@ function viewStandings() {
 
 function viewSetup() {
   const n = draft.names.length;
-  const rounds = draft.rounds ?? defaultRounds(n, draft.courts);
-  const playing = Math.min(draft.courts, Math.floor(n / 4)) * 4;
-  const per = n ? (rounds * playing) / n : 0;
-  const lo = Math.floor(per), hi = Math.ceil(per);
-  const tip = n < 4 ? 'Add at least 4 players.' :
-    `Everyone plays ${lo === hi ? lo : `${lo} or ${hi}`} games${n > playing ? ` and sits out about ${Math.round(rounds - per)}` : ''}.` +
-    (n === 9 && draft.courts === 2 && rounds === 9 ? ' Perfect rotation: everyone partners everyone once.' : '');
   return `
   <div class="hero"><div><div class="caps">New game day</div><div class="xl b" style="margin-top:8px">Set up</div></div></div>
   <section>
@@ -285,13 +273,7 @@ function viewSetup() {
     <form class="field" data-form="draft-add"><input id="add-name" name="n" placeholder="Add a name (or paste a list)" autocomplete="off" enterkeyhint="done"><button class="btn green" type="submit">Add</button></form>
     ${n ? `<div class="card" style="margin-top:12px"><ul class="plist">${draft.names.map((nm, i) => `<li><span class="num">${i + 1}</span><span class="nm">${esc(nm)}</span><button class="x" data-del="${i}" aria-label="Remove ${esc(nm)}">✕</button></li>`).join('')}</ul></div>` : ''}
   </section>
-  <section>
-    <label class="caps">Rounds</label>
-    <div class="card pad">
-      <div class="stepper"><button data-rounds="-1" aria-label="Fewer rounds">−</button><div class="val"><div class="xl b">${rounds}</div><div class="xs muted">rounds</div></div><button data-rounds="1" aria-label="More rounds">+</button></div>
-      <div class="note" style="margin-top:16px">${tip} Games go to 11, win by 2.</div>
-    </div>
-  </section>
+  <section><div class="note">Rounds keep coming, with everyone rotating in fairly, until you end the day. Games go to 11, win by 2.</div></section>
   <section><button class="btn" data-act="start" ${n < 4 ? 'disabled' : ''}>Start game</button></section>`;
 }
 
@@ -301,7 +283,6 @@ function viewPlayers() {
   const byId = Object.fromEntries(st.rows.map(r => [r.id, r]));
   const ids = Object.entries(S.players).sort((a, b) => a[1].order - b[1].order).map(([id]) => id);
   const ci = currentIndex(S.rounds);
-  const minRounds = Math.max(1, Math.min(S.rounds.length, ci + 1));
   return `
   <div class="hero"><div><div class="caps">${esc(S.location)}</div><div class="xl b" style="margin-top:8px">Players</div></div><div class="muted">${activeIds(S).length} here</div></div>
   <section>
@@ -320,10 +301,6 @@ function viewPlayers() {
   <section>
     <label class="caps">Courts</label>
     <div class="seg">${[2, 1].map(c => `<button data-live-courts="${c}" class="${S.courts === c ? 'on' : ''}">${c} court${c > 1 ? 's' : ''}</button>`).join('')}</div>
-  </section>
-  <section>
-    <label class="caps">Rounds</label>
-    <div class="card pad"><div class="stepper"><button data-live-rounds="-1" ${S.totalRounds <= minRounds ? 'disabled' : ''} aria-label="Fewer rounds">−</button><div class="val"><div class="xl b">${S.totalRounds}</div><div class="xs muted">rounds</div></div><button data-live-rounds="1" aria-label="More rounds">+</button></div></div>
   </section>
   <section class="stack">
     <button class="btn plain" data-act="reshuffle">${anyScore(S.rounds) ? 'Reshuffle upcoming rounds' : 'Reshuffle all rounds'}</button>
@@ -357,7 +334,6 @@ function renderSheet() {
     const { a, b } = sheetState;
     const problem = a == null && b == null ? null : scoreProblem(a, b);
     const forcing = sheetState.force;
-    const names = Object.values(S.players).sort((x, y) => x.order - y.order).map(p => p.name);
     // Keep focus/caret if the user is typing in a score box.
     const focused = document.activeElement?.dataset?.side;
     sh.innerHTML = `
@@ -372,13 +348,9 @@ function renderSheet() {
       </div>
       <div class="quick" style="margin-top:12px"><button data-eleven="a">Top team won 11-…</button><button data-eleven="b">Bottom team won 11-…</button></div>
       <div id="score-problem">${problemHtml(problem, forcing)}</div>
-      <div style="margin-top:16px">
-        <label class="caps">Entered by</label>
-        <div class="chips">${names.map(n => `<button class="chip ${n === me ? 'sel' : 'ghost'}" data-me="${esc(n)}">${esc(n)}</button>`).join('')}</div>
-      </div>
       <div class="stack" style="margin-top:24px">
         <button class="btn" id="save-score" data-act="save-score" ${a == null || b == null ? 'disabled' : ''}>${forcing && problem ? 'Save anyway' : 'Save score'}</button>
-        ${isScored(g) ? `<button class="btn plain" data-act="clear-score">Clear this score</button><p class="xs muted" style="text-align:center;margin:0">Last entered by ${esc(g.score.by || 'someone')}${g.score.at ? ` at ${clock(g.score.at)}` : ''}</p>` : ''}
+        ${isScored(g) ? `<button class="btn plain" data-act="clear-score">Clear this score</button>${g.score.at ? `<p class="xs muted" style="text-align:center;margin:0">Last saved at ${clock(g.score.at)}</p>` : ''}` : ''}
       </div>
     </div>`;
     if (focused) { const el = sh.querySelector(`input[data-side="${focused}"]`); if (el) { el.focus(); const v = el.value; el.setSelectionRange(v.length, v.length); } }
@@ -387,19 +359,11 @@ function renderSheet() {
       <div class="lg b">End today's game?</div>
       <p class="muted">This clears every player, score and round for everyone. It can't be undone.</p>
       <div class="stack"><button class="btn" data-act="end-yes">Yes, clear everything</button><button class="btn plain" data-act="close">Keep playing</button></div></div>`;
-  } else if (sheetState.type === 'me') {
-    const names = S ? Object.values(S.players).sort((x, y) => x.order - y.order).map(p => p.name) : [];
-    sh.innerHTML = `<div class="wrap"><div class="grab"></div>
-      <div class="lg b">Who are you?</div>
-      <p class="muted">Your name goes next to scores you enter, so everyone knows who changed what.</p>
-      <div class="chips">${names.map(n => `<button class="chip ${n === me ? 'sel' : 'ghost'}" data-me="${esc(n)}" data-close="1">${esc(n)}</button>`).join('')}</div>
-      <form class="field" data-form="me" style="margin-top:16px"><input name="n" placeholder="Or type a name" value="${names.includes(me) ? '' : esc(me)}" autocomplete="off"><button class="btn green" type="submit">Save</button></form></div>`;
   }
 }
 
 // ---------- Actions ----------
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 1800); }
-const setMe = n => { me = n.trim().slice(0, 30); try { localStorage.setItem(ME_KEY, me); } catch {} };
 
 async function mutate(fn, msg) {
   try {
@@ -419,7 +383,7 @@ function startGame() {
   if (names.length < 4) return;
   const players = {};
   names.forEach((n, i) => { players[uid() + i] = { name: n, active: true, order: i }; });
-  const s = { day: today(), location: draft.location, courts: draft.courts, totalRounds: draft.rounds ?? defaultRounds(names.length, draft.courts), players, rounds: [], createdAt: Date.now() };
+  const s = { day: today(), location: draft.location, courts: draft.courts, players, rounds: [], createdAt: Date.now() };
   replan(s, { includeCurrent: true });
   document.activeElement?.blur();
   mutate(cur => (cur ? undefined : s), 'Game on!').then(() => { tab = 'live'; render(true); });
@@ -431,11 +395,9 @@ document.addEventListener('click', e => {
   const d = t.dataset;
   if (d.tab) { tab = d.tab; window.scrollTo(0, 0); render(true); return; }
   if (d.go) { tab = d.go; window.scrollTo(0, 0); render(true); return; }
-  if (t.id === 'me-chip') return openSheet({ type: 'me' });
   if (d.loc) { draft.location = d.loc; return render(); }
   if (d.courts) { draft.courts = +d.courts; return render(); }
   if (d.del) { draft.names.splice(+d.del, 1); return render(); }
-  if (d.rounds) { const cur = draft.rounds ?? defaultRounds(draft.names.length, draft.courts); draft.rounds = Math.max(1, Math.min(30, cur + +d.rounds)); return render(); }
   if (d.score) { const [ri, gi] = d.score.split(':').map(Number); return openSheet({ type: 'score', ri, gi }); }
   if (d.bump) { const [side, by] = d.bump.split(':'); sheetState[side] = Math.max(0, Math.min(99, (sheetState[side] ?? 0) + +by)); sheetState.force = false; return renderSheet(); }
   if (d.eleven) {
@@ -447,19 +409,16 @@ document.addEventListener('click', e => {
     const el = $(`#sheet input[data-side="${l}"]`); if (el) { el.focus(); el.select(); }
     return;
   }
-  if (d.me) { setMe(d.me); if (d.close) closeSheet(); else renderSheet(); render(); return; }
   if (d.toggle) {
     const id = d.toggle;
     return mutate(s => { if (!s) return; s.players[id].active = !s.players[id].active; return replan(s, { includeCurrent: !anyScore(s.rounds) }); },
       S.players[id].active ? `${S.players[id].name} is out. Rounds re-planned.` : `${S.players[id].name} is back in.`);
   }
   if (d.liveCourts) return mutate(s => { if (!s) return; s.courts = +d.liveCourts; return replan(s, { includeCurrent: !anyScore(s.rounds) }); }, 'Courts updated');
-  if (d.liveRounds) return mutate(s => { if (!s) return; const ci = currentIndex(s.rounds); s.totalRounds = Math.max(Math.min(s.rounds.length, ci + 1), Math.min(30, (s.totalRounds || 0) + +d.liveRounds)); return replan(s); });
 
   switch (d.act) {
     case 'close': return closeSheet();
     case 'start': return startGame();
-    case 'add-round': return mutate(s => { if (!s) return; s.totalRounds = s.rounds.length + 1; return replan(s); }, 'One more round!');
     case 'reshuffle': return mutate(s => (s ? replan(s, { includeCurrent: !anyScore(s.rounds) }) : undefined), 'Rounds reshuffled');
     case 'reshuffle-current': return mutate(s => (s ? replan(s, { includeCurrent: true }) : undefined), 'Round reshuffled');
     case 'end': return openSheet({ type: 'confirm-end' });
@@ -476,11 +435,10 @@ function saveScore() {
   const { ri, gi, a, b, force } = sheetState;
   if (a == null || b == null) return;
   if (scoreProblem(a, b) && !force) { sheetState.force = true; return renderSheet(); }
-  if (!me) { /* still save; ask afterwards */ }
-  const score = { a, b, by: me || 'someone', at: Date.now() };
+  const score = { a, b, at: Date.now() };
   closeSheet();
   store.setPath(`rounds/${ri}/games/${gi}/score`, score)
-    .then(() => { toast(a === b ? 'Saved' : 'Score saved'); if (!me) setTimeout(() => openSheet({ type: 'me' }), 400); })
+    .then(() => { toast('Score saved'); extendSoon(); })
     .catch(() => toast('Could not save. Check your connection.'));
 }
 
@@ -519,8 +477,6 @@ document.addEventListener('submit', e => {
       }
       return replan(s, { includeCurrent: !anyScore(s.rounds) });
     }, `${add.join(', ')} added to the rotation`);
-  } else if (kind === 'me') {
-    if (raw.trim()) { setMe(raw); closeSheet(); render(); }
   }
 });
 
@@ -549,6 +505,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
     if (!S && tab !== 'players' && tab !== 'live') tab = 'live';
     const changedShape = !!S !== hadSession; hadSession = !!S;
     render(changedShape);
+    if (S) extendSoon();
   });
   render();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
