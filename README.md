@@ -12,10 +12,12 @@ Popcorn-style pickleball round robin for the crew. Dedicated to Greg, the only g
 - Games to 11, win by 2
 - Standings for the day: record, win %, point diff, top performer, hot streak, biggest win
 - Fun badges on the standings (Undefeated, Comeback Kid, Giant Slayer, Overtime Hero, ...)
-- Saved regulars: everyone who has played is remembered (never cleared); on game day tick who showed up
+- Roster groups (e.g. "Barney Sunday Crew", "Greg's Frontier group"), each with its own saved regulars
+  (never cleared). When starting a game, pick or create a group, then tick who showed up; new names join
+  that group. Anyone can use any group
 - Round alerts: "You're up on Court 2 with X vs. Y and Z" or "You're sitting this round", with a bell to mute
 - Dark mode (Auto / Light / Dark, per phone)
-- Games clear at midnight Arizona time; the regulars list stays
+- Games clear at midnight Arizona time; groups and their regulars stay
 - Installable to the home screen (iPhone: Share > Add to Home Screen; Android: menu > Install app)
 
 ## Files
