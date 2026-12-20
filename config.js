@@ -9,3 +9,12 @@ export const FIREBASE_CONFIG = {
   messagingSenderId: "833728943722",
   appId: "1:833728943722:web:10021b12fe99cf6d86dc13",
 };
+
+// Push alerts ("You're up on Court 2..."). The public key is safe to publish; its private half
+// lives only in the Cloudflare Worker's secrets. Paste the Worker's URL below once it's deployed,
+// e.g. "https://dinkduck-push.yourname.workers.dev". Until then players can still turn alerts on;
+// nothing gets sent until the URL is set.
+export const PUSH_CONFIG = {
+  vapidPublicKey: "BKcxTF4S0NDy3OVAOB_UuK-6mxoAaImrGK0rgK4rnONJRnctG88iD-W9q_fcbTjYbTB2hSt2EgFf5jC3QNqP5WQ",
+  workerUrl: "",
+};

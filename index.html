@@ -4,9 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Dink&amp;Duck</title>
-  <meta name="claude:search" content="A phone-first pickleball round robin app. Set up players and courts, see the live round, upcoming matchups and sit-outs, enter scores to 11 win by 2, and follow a daily leaderboard. Warm retro palette of cream, green, vermilion and mustard with bottom tab navigation.">
+  <meta name="claude:search" content="A phone-first pickleball round robin app. Set up players and courts, see the live round, upcoming matchups and sit-outs, enter scores to 11 win by 2, and follow a daily leaderboard. Warm retro palette of cream, green, vermilion and mustard with a matching dark mode, saved regulars roster, round alerts and fun badges, with bottom tab navigation.">
   <meta name="description" content="Pickleball round robin for the crew. Live rounds, scores and standings.">
   <meta name="theme-color" content="#f6ebda">
+  <meta name="color-scheme" content="light dark">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -17,7 +18,13 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&display=swap">
-  <link rel="stylesheet" href="styles.css?v=9">
+  <link rel="stylesheet" href="styles.css?v=10">
+  <script>
+    // Set the theme before first paint so dark mode doesn't flash light.
+    try { var t = localStorage.getItem('dinkduck.theme') || 'auto';
+      var d = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.dataset.theme = d ? 'dark' : 'light'; } catch (e) {}
+  </script>
 </head>
 <body>
   <header class="top">
@@ -28,6 +35,7 @@
         <div class="where"><i class="dot" id="sync"></i><span id="where">Barney Farms</span></div>
       </div>
       <div class="spacer"></div>
+      <button class="bell off" id="bell" aria-label="Turn on round alerts"></button>
       <button class="chip ghost" id="me-chip">Who are you?</button>
     </div>
     <p class="wrap dedication">Dedicated to the only guy who can lose points to inanimate objects, Greg.</p>
@@ -43,6 +51,6 @@
   <div class="scrim" id="scrim" hidden></div>
   <div class="sheet" id="sheet" role="dialog" aria-modal="true" hidden></div>
   <div class="toast" id="toast" role="status"></div>
-  <script type="module" src="app.js?v=9"></script>
+  <script type="module" src="app.js?v=10"></script>
 </body>
 </html>

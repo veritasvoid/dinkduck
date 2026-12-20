@@ -2,6 +2,8 @@
 
 Popcorn-style pickleball round robin for the crew. Dedicated to Greg, the only guy who can lose a point to the net.
 
+- Several games at once: the home screen lists every game running today (location, players, round);
+  tap one to follow it or start your own. A `?game=<id>` link (Share link button) jumps straight in
 - Live rounds, upcoming matchups, sit-outs and scores on everyone's phone
 - Anyone with the link can enter or fix a score; each score shows who entered it
 - Fair rotation: sit-outs spread evenly, no repeat partners when possible, opponents balanced
@@ -9,13 +11,18 @@ Popcorn-style pickleball round robin for the crew. Dedicated to Greg, the only g
 - Late arrivals and early leavers re-plan only the rounds that haven't started
 - Games to 11, win by 2
 - Standings for the day: record, win %, point diff, top performer, hot streak, biggest win
-- Everything clears at midnight Arizona time
+- Fun badges on the standings (Undefeated, Comeback Kid, Giant Slayer, Overtime Hero, ...)
+- Saved regulars: everyone who has played is remembered (never cleared); on game day tick who showed up
+- Round alerts: "You're up on Court 2 with X vs. Y and Z" or "You're sitting this round", with a bell to mute
+- Dark mode (Auto / Light / Dark, per phone)
+- Games clear at midnight Arizona time; the regulars list stays
 - Installable to the home screen (iPhone: Share > Add to Home Screen; Android: menu > Install app)
 
 ## Files
 
 Plain static files, no build step. `scheduler.js` is the rotation logic, `app.js` the screens,
-`store.js` the sync layer, `config.js` the Firebase settings.
+`store.js` the sync layer, `push.js` the alerts on the phone, `config.js` the Firebase and push settings.
+`worker/push-worker.js` is the Cloudflare Worker that sends the alerts (not used by GitHub Pages).
 
 ## Live sync setup (Firebase, free tier)
 
@@ -28,9 +35,39 @@ Plain static files, no build step. `scheduler.js` is the rotation logic, `app.js
 
 Without a config the app runs on one device only, which is handy for trying it out.
 
+Whenever `database.rules.json` changes (it did for multiple games, regulars and alerts), paste it into
+the Rules tab again and publish.
+
+## Push alerts setup (Cloudflare Worker, free)
+
+Alerts need three things: the key pair (already made), a Firebase service account (so the Worker can
+read who's subscribed), and the Worker itself. Phones can turn alerts on before the Worker exists;
+nothing is sent until step 4.
+
+1. **Keys.** The VAPID public key is already in `config.js`. The private key is in the project file
+   `dinkduck-private/vapid-keys.txt` (not in this repo; never commit it).
+2. **Service account.** Firebase console > Project settings > Service accounts > Generate new private key.
+   This downloads a JSON file. Keep it private.
+3. **Worker.** At dash.cloudflare.com: Workers & Pages > Create > Create Worker, name it `dinkduck-push`,
+   Deploy, then Edit code. Replace everything with the contents of `worker/push-worker.js` and Deploy.
+   Then Settings > Variables and Secrets, add:
+   - Secret `VAPID_PUBLIC_KEY` and secret `VAPID_PRIVATE_KEY` (from the key file)
+   - Secret `FIREBASE_SERVICE_ACCOUNT` (paste the whole JSON file from step 2)
+   - Text `FIREBASE_DB_URL` = `https://dinkduck-34cfa-default-rtdb.firebaseio.com`
+   - Text `VAPID_SUBJECT` = `https://veritasvoid.github.io/dinkduck/`
+   - Text `APP_ORIGIN` = `https://veritasvoid.github.io` (optional; only this site may call the Worker)
+   Opening the Worker's URL should show `{"ok":true,"service":"dinkduck-push"}`.
+4. **Connect.** Put the Worker URL in `config.js` > `PUSH_CONFIG.workerUrl`, bump the versions (below) and push.
+5. **Phones.** iPhone (iOS 16.4+): Share > Add to Home Screen, open the app from the home screen,
+   pick your name, tap the bell, Turn on alerts. Android: same from Chrome. "Send me a test alert" checks it.
+
+How it works: when someone saves a score or starts a game, the app pings the Worker with the game id.
+The Worker reads that game, and alerts only players in it whose court or sit-out changed. Calling it
+twice does nothing extra. The bell mutes alerts on that phone until it's tapped again.
+
 ## Hosting (GitHub Pages)
 
 Push these files to the root of a public repo, then Settings > Pages > Deploy from branch > `main` / root.
 
 ## Shipping an update
-Bump the `?v=` number in index.html, app.js, store.js and sw.js (and the cache name in sw.js) so phones pick up the new files.
+Bump the `?v=` number in index.html, app.js, store.js, push.js and sw.js (and the cache name in sw.js) so phones pick up the new files.

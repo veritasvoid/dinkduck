@@ -1,8 +1,11 @@
 // Storage adapter: Firebase Realtime Database when configured, else this device only.
-// Same tiny API either way: subscribe(cb), update(fn), setPath(path, value), mode.
-import { FIREBASE_CONFIG } from './config.js?v=9';
+// Paths are relative to dinkduck/ (e.g. "games/<id>", "roster", "push/subs/<key>").
+//   watch(path, cb) -> unsubscribe     live value (null when missing)
+//   put(path, value)                   set or delete (null)
+//   transact(path, fn)                 fn(current) returns the new value, or undefined to leave it
+import { FIREBASE_CONFIG } from './config.js?v=10';
 
-const ROOT = 'dinkduck/session';
+const BASE = 'dinkduck';
 
 export async function createStore() {
   const cfg = window.DD_FIREBASE_CONFIG || FIREBASE_CONFIG;
@@ -13,51 +16,59 @@ export async function createStore() {
 }
 
 async function firebaseStore(cfg) {
-  const fb = await import('./vendor/firebase.js?v=9');
+  const fb = await import('./vendor/firebase.js?v=10');
   const app = fb.initializeApp(cfg);
   const db = fb.getDatabase(app);
-  const root = fb.ref(db, ROOT);
-  const listeners = new Set();
+  const ref = path => fb.ref(db, BASE + '/' + path);
   let connected = false;
   const connListeners = new Set();
   fb.onValue(fb.ref(db, '.info/connected'), s => { connected = !!s.val(); connListeners.forEach(f => f(connected)); });
-  fb.onValue(root, snap => { const v = snap.val(); listeners.forEach(f => f(v)); });
   return {
     mode: 'live',
-    subscribe(cb) { listeners.add(cb); return () => listeners.delete(cb); },
     onConnection(cb) { connListeners.add(cb); cb(connected); },
-    async update(fn) { await fb.runTransaction(root, cur => fn(cur ?? null)); },
-    async setPath(path, value) { await fb.set(fb.ref(db, ROOT + '/' + path), value); },
+    watch(path, cb) { return fb.onValue(ref(path), s => cb(s.val()), e => { console.warn('watch failed', path, e); cb(null); }); },
+    async put(path, value) { await fb.set(ref(path), value); },
+    async transact(path, fn) { await fb.runTransaction(ref(path), cur => fn(cur ?? null)); },
   };
 }
 
+// One localStorage key per top-level name (dinkduck.games, dinkduck.roster, ...), synced across tabs.
 function localStore() {
-  const KEY = 'dinkduck.session';
-  const listeners = new Set();
-  let memory = null; // used when the browser blocks storage
-  const read = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return structuredClone(memory); } };
-  const write = v => {
-    memory = v;
-    try { if (v == null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, JSON.stringify(v)); } catch {}
-    const cur = read();
-    listeners.forEach(f => f(cur));
+  const memory = {}; // used when the browser blocks storage
+  const watchers = new Set();
+  const split = path => { const [top, ...rest] = path.split('/'); return { top, rest }; };
+  const readTop = top => { try { const v = localStorage.getItem('dinkduck.' + top); return v == null ? structuredClone(memory[top] ?? null) : JSON.parse(v); } catch { return structuredClone(memory[top] ?? null); } };
+  const getIn = (o, parts) => parts.reduce((x, p) => (x == null ? null : x[p] ?? null), o);
+  const notify = top => watchers.forEach(w => { if (w.top === top) w.cb(structuredClone(getIn(readTop(top), w.rest))); });
+  const writeTop = (top, v) => {
+    memory[top] = v;
+    try { if (v == null) localStorage.removeItem('dinkduck.' + top); else localStorage.setItem('dinkduck.' + top, JSON.stringify(v)); } catch {}
+    notify(top);
   };
-  window.addEventListener('storage', e => { if (e.key === KEY) listeners.forEach(f => f(read())); });
+  const putIn = (path, value) => {
+    const { top, rest } = split(path);
+    if (!rest.length) return writeTop(top, value);
+    const cur = readTop(top) && typeof readTop(top) === 'object' ? readTop(top) : {};
+    let o = cur;
+    for (const p of rest.slice(0, -1)) o = o[p] = o[p] && typeof o[p] === 'object' ? o[p] : {};
+    if (value == null) delete o[rest.at(-1)]; else o[rest.at(-1)] = value;
+    writeTop(top, cur);
+  };
+  window.addEventListener('storage', e => { if (e.key?.startsWith('dinkduck.')) notify(e.key.slice(9)); });
   return {
     mode: 'local',
-    subscribe(cb) { listeners.add(cb); setTimeout(() => cb(read()), 0); return () => listeners.delete(cb); },
     onConnection(cb) { cb(true); },
-    async update(fn) {
-      const next = fn(structuredClone(read()));
-      if (next !== undefined) write(next);
+    watch(path, cb) {
+      const w = { ...split(path), cb };
+      watchers.add(w);
+      setTimeout(() => watchers.has(w) && cb(structuredClone(getIn(readTop(w.top), w.rest))), 0);
+      return () => watchers.delete(w);
     },
-    async setPath(path, value) {
-      const cur = read() || {};
-      const parts = path.split('/');
-      let o = cur;
-      for (const p of parts.slice(0, -1)) o = o[p] ??= {};
-      o[parts.at(-1)] = value;
-      write(cur);
+    async put(path, value) { putIn(path, value); },
+    async transact(path, fn) {
+      const { top, rest } = split(path);
+      const next = fn(structuredClone(getIn(readTop(top), rest)));
+      if (next !== undefined) putIn(path, next);
     },
   };
 }

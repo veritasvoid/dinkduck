@@ -1,6 +1,6 @@
 // Network first so everyone gets the latest version; the cache only covers being offline.
-const CACHE = 'dinkduck-v9';
-const SHELL = ['./', 'index.html', 'styles.css?v=9', 'app.js?v=9', 'scheduler.js?v=9', 'store.js?v=9', 'config.js?v=9', 'vendor/firebase.js?v=9',
+const CACHE = 'dinkduck-v10';
+const SHELL = ['./', 'index.html', 'styles.css?v=10', 'app.js?v=10', 'scheduler.js?v=10', 'store.js?v=10', 'push.js?v=10', 'config.js?v=10', 'vendor/firebase.js?v=10',
   'manifest.webmanifest', 'icons/logo-256.png', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
@@ -17,4 +17,26 @@ self.addEventListener('fetch', e => {
       .then(res => { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return res; })
       .catch(() => caches.match(e.request).then(r => r || caches.match('index.html')))
   );
+});
+
+// Round alerts sent by the push Worker.
+self.addEventListener('push', e => {
+  let msg = {};
+  try { msg = e.data ? e.data.json() : {}; } catch { msg = { body: e.data && e.data.text() }; }
+  e.waitUntil(self.registration.showNotification(msg.title || 'Dink&Duck', {
+    body: msg.body || 'A new round is on.',
+    icon: 'icons/icon-192.png',
+    badge: 'icons/favicon-48.png',
+    tag: msg.tag || 'dinkduck-round',
+    renotify: true,
+    data: { url: msg.url || './' },
+  }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const target = new URL(e.notification.data?.url || './', self.registration.scope).href;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    const open = list.find(c => c.url.startsWith(self.registration.scope));
+    return open ? open.focus() : self.clients.openWindow(target);
+  }));
 });

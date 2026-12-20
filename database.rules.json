@@ -3,19 +3,112 @@
     ".read": false,
     ".write": false,
     "dinkduck": {
-      "session": {
+      "games": {
         ".read": true,
-        ".write": true,
-        "day": { ".validate": "newData.isString() && newData.val().length == 10" },
-        "location": { ".validate": "newData.val() == 'Barney Farms' || newData.val() == 'Frontier Family Park'" },
-        "courts": { ".validate": "newData.val() == 1 || newData.val() == 2" },
-        "totalRounds": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 30" },
-        "players": { "$id": { "name": { ".validate": "newData.isString() && newData.val().length <= 30" } } },
-        "rounds": { "$r": { "games": { "$g": { "score": {
-          "a": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99" },
-          "b": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99" },
-          "by": { ".validate": "newData.isString() && newData.val().length <= 30" }
-        } } } } }
+        "$game": {
+          ".write": true,
+          ".validate": "newData.hasChildren(['day', 'players']) && $game.matches(/^[a-z0-9-]{4,40}$/)",
+          "day": {
+            ".validate": "newData.isString() && newData.val().length == 10"
+          },
+          "location": {
+            ".validate": "newData.val() == 'Barney Farms' || newData.val() == 'Frontier Family Park'"
+          },
+          "courts": {
+            ".validate": "newData.val() == 1 || newData.val() == 2"
+          },
+          "totalRounds": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 30"
+          },
+          "players": {
+            "$id": {
+              "name": {
+                ".validate": "newData.isString() && newData.val().length <= 30"
+              }
+            }
+          },
+          "rounds": {
+            "$r": {
+              "games": {
+                "$g": {
+                  "score": {
+                    "a": {
+                      ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99"
+                    },
+                    "b": {
+                      ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99"
+                    },
+                    "by": {
+                      ".validate": "newData.isString() && newData.val().length <= 30"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "createdAt": {
+            ".validate": "newData.isNumber()"
+          }
+        }
+      },
+      "roster": {
+        ".read": true,
+        "$k": {
+          ".write": true,
+          ".validate": "newData.hasChildren(['name'])",
+          "name": {
+            ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 30"
+          },
+          "lastSeen": {
+            ".validate": "newData.isString() && newData.val().length == 10"
+          },
+          "days": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100000"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      },
+      "push": {
+        "subs": {
+          "$k": {
+            ".write": true,
+            ".validate": "newData.hasChildren(['endpoint', 'keys'])",
+            "endpoint": {
+              ".validate": "newData.isString() && newData.val().beginsWith('https://') && newData.val().length <= 1000"
+            },
+            "keys": {
+              "p256dh": {
+                ".validate": "newData.isString() && newData.val().length <= 200"
+              },
+              "auth": {
+                ".validate": "newData.isString() && newData.val().length <= 100"
+              },
+              "$other": {
+                ".validate": false
+              }
+            },
+            "name": {
+              ".validate": "newData.isString() && newData.val().length <= 30"
+            },
+            "muted": {
+              ".validate": "newData.isBoolean()"
+            },
+            "at": {
+              ".validate": "newData.isNumber()"
+            },
+            "game": {
+              ".validate": "newData.isString() && newData.val().length <= 40"
+            },
+            "gameDay": {
+              ".validate": "newData.isString() && newData.val().length == 10"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        }
       }
     }
   }
