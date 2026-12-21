@@ -520,3 +520,10 @@ body.nogame nav.tabs { display: none; }
 #me-chip svg { width: 16px; height: 16px; flex: none; fill: none; stroke: var(--acc); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #me-chip span { overflow: hidden; text-overflow: ellipsis; }
 .sum-sub { display: block; font-weight: 600; margin-top: 2px; }
+
+/* Courts tab: win-by switch and Game options, right under the round */
+.round-tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: -8px 0 16px; }
+.seg.mini { border-radius: 18px; padding: 4px; gap: 4px; flex: 0 1 220px; }
+.seg.mini button { min-height: 36px; border-radius: 14px; font-size: 14px; }
+.round-tools .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; color: var(--ink); white-space: nowrap; }
+.round-tools svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
