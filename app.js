@@ -78,7 +78,7 @@ const newGameId = () => Date.now().toString(36) + Math.random().toString(36).sli
 // ---------- Who can change what ----------
 // Each phone signs in anonymously (store.uid). The phone that starts a game is its organizer and can
 // change anything. Everyone else needs the 6-digit game code (it rides along in the organizer's Share
-// link) and joins as one of the players; then they can enter the scores of their own games only.
+// link) and joins as one of the players; then they can enter and fix the score of any court.
 // The database rules (database.rules.json) enforce the same thing; this just keeps the screens honest.
 const CODES_KEY = 'dinkduck.codes'; // { gameId: { code, day } } for today's games this phone has a code for
 let mySeat = null;        // player id this phone joined the current game as
@@ -101,7 +101,7 @@ const isLocal = () => store?.mode === 'local';
 // Games made before organizers existed have no owner; anyone can change those, as before.
 const isOrganizer = (s = S) => isLocal() || (!!s && (!s.owner || s.owner === store?.uid));
 const inGame = (g, pid) => !!pid && [...g.a, ...g.b].includes(pid);
-const canScore = g => isOrganizer() || inGame(g, mySeat);
+const canScore = () => isOrganizer() || !!mySeat;
 // Old games get cleared by whoever is allowed to (the organizer, or anyone once a day has passed).
 const mayClear = g => isLocal() || !g.owner || g.owner === store?.uid || (g.createdAt || 0) < Date.now() - 86_400_000;
 const playerByName = n => S && Object.keys(S.players).find(id => S.players[id].name.toLowerCase() === String(n).toLowerCase());
@@ -400,7 +400,7 @@ function gameCard(g, ri, gi, big = true) {
   const aWin = done && g.score.a > g.score.b, bWin = done && g.score.b > g.score.a;
   const foot = done
     ? `Final${g.score.at ? ` · ${clock(g.score.at)}` : ''}${g.score.by ? ` · ${esc(g.score.by)}` : ''}`
-    : canScore(g) || !mySeat ? '<span class="tap">Tap to enter score</span>' : 'Players on this court enter the score';
+    : '<span class="tap">Tap to enter score</span>';
   return `
   <button class="card game pop" data-score="${ri}:${gi}" aria-label="Court ${g.court} score">
     <div class="game-h"><span class="caps">Court ${g.court}</span>${done ? '' : '<span class="live xs b"><i></i>On court</span>'}</div>
@@ -674,12 +674,12 @@ function accessCard() {
     const code = knownCode(gameId);
     return `<section><div class="card pad"><div class="caps">Game code</div>
       <div class="xl b code" style="margin-top:8px">${code ? `${code.slice(0, 3)} ${code.slice(3)}` : '…'}</div>
-      <p class="xs muted" style="margin:8px 0 0">Players need this code (or your Share link, which has it) to enter scores. Each player can only score their own games. You're the organizer on this phone, so you can fix any score and change players and rounds.</p></div></section>`;
+      <p class="xs muted" style="margin:8px 0 0">Players need this code (or your Share link, which has it) to enter scores. Once they join they can score any court. You're the organizer on this phone, so you can fix any score and change players and rounds.</p></div></section>`;
   }
   const meP = mySeat && S.players[mySeat];
   return `<section><div class="note">${meP
-    ? `You joined as <b>${esc(meP.name)}</b>. You can enter the scores of your own games.`
-    : 'Only players in this game can enter scores. Tap a game you\'re in to join with the game code from the organizer.'}
+    ? `You joined as <b>${esc(meP.name)}</b>. You can enter and fix the score of any court.`
+    : 'Only players in this game can enter scores. Tap any game to join with the game code from the organizer.'}
     Adding or removing players and reshuffling rounds is done on the organizer's phone.</div></section>`;
 }
 
@@ -733,17 +733,12 @@ function renderSheet() {
     if (!g) return closeSheet();
     const close = '<button class="x" data-act="close" aria-label="Close">✕</button>';
     const head = t => `<div class="sheet-h"><div><div class="caps">Round ${ri + 1} · Court ${g.court}</div><div class="lg b" style="margin-top:4px">${t}</div></div>${close}</div>`;
-    const who = [...g.a, ...g.b];
-    if (mySeat && !inGame(g, mySeat)) {
-      sh.innerHTML = `<div class="wrap"><div class="grab"></div>${head('Not your game')}
-        <p class="muted">Only the players on this court can enter this score: <b>${who.map(id => esc(name(id))).join(', ')}</b>. The organizer can fix any score.</p>
-        <div class="stack"><button class="btn plain" data-act="close">OK</button></div></div>`;
-      return;
-    }
+    const who = Object.keys(S.players).filter(id => S.players[id].active !== false || inGame(g, id))
+      .sort((x, y) => S.players[x].order - S.players[y].order);
     const needCode = !knownCode(gameId);
     const pick = sheetState.pick;
     sh.innerHTML = `<div class="wrap"><div class="grab"></div>${head('Join to keep score')}
-      <p class="muted" style="margin-top:0">Only the players in a game can enter its score. Which one are you?</p>
+      <p class="muted" style="margin-top:0">Only players in this game can enter scores. Which one are you?</p>
       <div class="chips">${who.map(id => `<button class="chip ${pick === id ? 'sel' : 'ghost'}" data-join-pick="${esc(id)}">${esc(name(id))}</button>`).join('')}</div>
       <form data-form="join" style="margin-top:16px">
         ${needCode ? `<label class="caps" for="join-code">Game code</label>
@@ -920,8 +915,8 @@ document.addEventListener('click', e => {
     const [ri, gi] = d.score.split(':').map(Number);
     const g = S?.rounds?.[ri]?.games?.[gi];
     if (!g) return;
-    if (canScore(g)) return openSheet({ type: 'score', ri, gi });
-    return openSheet({ type: 'join', ri, gi, pick: inGame(g, playerByName(me)) ? playerByName(me) : null, code: '' });
+    if (canScore()) return openSheet({ type: 'score', ri, gi });
+    return openSheet({ type: 'join', ri, gi, pick: playerByName(me) || null, code: '' });
   }
   if (d.bump) { const [side, by] = d.bump.split(':'); sheetState[side] = Math.max(0, Math.min(99, (sheetState[side] ?? 0) + +by)); sheetState.force = false; return renderSheet(); }
   if (d.eleven) {
@@ -998,7 +993,7 @@ function saveScore() {
     .then(() => { toast('Score saved'); extendSoon(); push.nudge(gameId); })
     .catch(() => toast(denied()));
 }
-const denied = () => (navigator.onLine === false ? 'Could not save. Check your connection.' : 'Could not save. Only players in this game can enter its score.');
+const denied = () => (navigator.onLine === false ? 'Could not save. Check your connection.' : 'Could not save. Only players in this game can enter scores.');
 
 // Joining from the "Join to keep score" sheet.
 function joinGame() {

@@ -7,7 +7,7 @@ Popcorn-style pickleball round robin for the crew. Dedicated to Greg, the only g
 - Several games at once: the home screen lists every game running today (location, players, round);
   tap one to follow it or start your own. A `?game=<id>` link (Share link button) jumps straight in
 - Live rounds, upcoming matchups, sit-outs and scores on everyone's phone
-- Only the players in a game can enter or fix its score (plus the organizer, who can fix any); each score
+- Only players in a game (who joined with its code) and the organizer can enter or fix scores; each score
   shows who entered it. Everyone can still watch. See "Who can change what" below
 - Fair rotation: sit-outs spread evenly, no repeat partners when possible, opponents balanced
   (9 players on 2 courts over 9 rounds gets the perfect schedule)
@@ -49,8 +49,8 @@ There are no accounts. Each phone signs in to Firebase anonymously (a private id
 - **Organizer:** the phone that started the game. It can change everything: players, courts, reshuffles,
   any score, ending the game. Its Players tab shows the game's 6-digit **game code**.
 - **Players:** open the organizer's **Share link** (it carries the code) or type the code when they first
-  tap their game, and pick their name. From then on they can enter and fix the scores of games they
-  play in, and nothing else. Phones whose saved name is in the game join on their own once they have the code.
+  tap a game, and pick their name. From then on they can enter and fix the score of any court in that
+  game (so a few players can run the scoring for everyone), and nothing else. Phones whose saved name is in the game join on their own once they have the code.
 - **Everyone else** can watch the rounds and standings but can't change anything.
 
 The database rules enforce this, not just the screens. Games started before this change have no

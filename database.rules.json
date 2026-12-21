@@ -35,7 +35,7 @@
                 "$g": {
                   ".validate": "newData.hasChildren(['court', 'a', 'b'])",
                   "score": {
-                    ".write": "auth != null && data.parent().exists() && root.child('dinkduck/seats/' + $game + '/' + auth.uid + '/player').exists() && (data.parent().child('a/0').val() == root.child('dinkduck/seats/' + $game + '/' + auth.uid + '/player').val() || data.parent().child('a/1').val() == root.child('dinkduck/seats/' + $game + '/' + auth.uid + '/player').val() || data.parent().child('b/0').val() == root.child('dinkduck/seats/' + $game + '/' + auth.uid + '/player').val() || data.parent().child('b/1').val() == root.child('dinkduck/seats/' + $game + '/' + auth.uid + '/player').val())",
+                    ".write": "auth != null && data.parent().exists() && root.child('dinkduck/seats/' + $game + '/' + auth.uid + '/player').exists()",
                     "a": {
                       ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99"
                     },
