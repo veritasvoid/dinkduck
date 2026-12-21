@@ -426,6 +426,24 @@ function render(force = false) {
     : ({ home: viewHome, live: viewLive, standings: viewStandings, players: viewPlayers })[tab]();
   // The "someone new" sheet keeps what's being typed; it doesn't depend on live data.
   if (sheetState && sheetState.type !== 'newp' && sheetState.type !== 'paste') renderSheet();
+  fitBottomBar();
+}
+
+// Whatever floats at the bottom (the Start button or the tabs) sits on its own layer over the page.
+// Measure it and leave that much room under the page, so the last name always scrolls clear of it.
+let barWatch = null, barEl = null;
+function setBarRoom() {
+  document.body.style.setProperty('--bar-h', `${barEl ? Math.ceil(barEl.getBoundingClientRect().height) : 0}px`);
+}
+function fitBottomBar() {
+  const bar = [...document.querySelectorAll('.startbar, nav.tabs')].find(el => getComputedStyle(el).display !== 'none') || null;
+  barEl = bar;
+  setBarRoom();
+  if (!window.ResizeObserver || bar === barWatch?.el) return;
+  if (!barWatch) barWatch = new ResizeObserver(setBarRoom);
+  barWatch.disconnect();
+  barWatch.el = bar;
+  if (bar) barWatch.observe(bar);
 }
 
 function teamNames(ids) { return ids.map(id => `<div>${nm(id)}</div>`).join(''); }
