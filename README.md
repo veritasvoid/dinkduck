@@ -6,7 +6,7 @@ Popcorn-style pickleball round robin for the crew. Dedicated to Greg, the only g
   opens a page with your groups (who's in each and when it last played), a one-off game, and a link to add a
   shared group. Under that: your groups as quick-start chips (straight to Who's here) and today's daylight
   (sunrise and sunset worked out from the phone's time zone, no location needed).
-- End the day: the organizer gets an End the day button under the current round, and after each full
+- End the day: the organizer gets an End the day button at the very bottom of Courts, and after each full
   rotation a card offers Keep playing or End the day. The Home tab at the bottom always comes back here; Courts is the live round
 - My places: each phone keeps its own list of places it plays at (add, rename, remove in settings,
   the gear button with your name), so a crew in another city never sees ours. Tap the house next to a place to
