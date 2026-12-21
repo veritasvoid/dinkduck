@@ -24,9 +24,11 @@ Popcorn-style pickleball round robin for the crew. Dedicated to Greg, the only g
 - Game names: each game has a name (the group's, with the organizer's name added if that's taken today), so
   several games at the same place are easy to tell apart. Today's games are listed under their place
 - Games to 11, win by 2 by default. Setting up a game (or a group) you can switch it to win by 1; the organizer
-  can change it during the game on the Players tab
+  can change it during the game with the switch under the round on the Courts tab
 - Every game has a name: you type it when setting up (with or without a group), and the organizer can rename it
-  on the Players tab
+  in Game options on the Courts tab
+- Players tab is just the names: add someone, or mark who left. Courts, reshuffle, who can edit and End day
+  live in **Game options** on the Courts tab
 - Standings for the day: record, win %, point diff, top performer, hot streak, biggest win
 - Fun badges on the standings (Undefeated, Comeback Kid, Giant Slayer, Overtime Hero, ...)
 - No saved player list: the organizer types who's playing for each game. Names stay with that game until it ends or
@@ -68,7 +70,7 @@ has a name picked (the name button at the top right, the same one used for alert
 - **Organizer:** the phone that started the game. It can do everything, and it's the only one that can
   end or restart the game.
 - **Letting players edit:** a new game starts with **Let everyone in this game edit** on. The organizer can turn it
-  off on the game page or Players tab, and then tap **Can edit** next to the players who run
+  off in Game options on the Courts tab, and then tap **Can edit** next to the players who run
   things. Those players can enter and fix scores on any
   court and change the lineup (late arrivals, who left, courts, reshuffles) from their own phone.
 - **Everyone else** (not let in, or not in the game) can watch but not change anything.

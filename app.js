@@ -133,8 +133,8 @@ const newGameId = () => Date.now().toString(36) + Math.random().toString(36).sli
 
 // ---------- Who can change what ----------
 // No accounts and no codes. Each phone signs in anonymously (store.uid) and already has a name picked
-// (the chip up top). The phone that starts a game is its organizer and can do anything. On its Players
-// tab the organizer lets players edit one by one, or flips "everyone in this game". A phone whose name
+// (the chip up top). The phone that starts a game is its organizer and can do anything. In Game options
+// (on the Courts tab) the organizer lets players edit one by one, or flips "everyone in this game". A phone whose name
 // is let in can score any court and change the lineup; only the organizer can end or restart the game.
 // Who's allowed lives in dinkduck/access/<game> (public to read):
 //   allowAll: true | allowed/<player>: true   set by the organizer
@@ -194,7 +194,7 @@ function lockedReason() {
   if (!pid) return `${me} isn't in this game, so you can watch but not edit.`;
   if (access.blocked?.[store.uid]) return 'The organizer unlinked this phone from this game, so you can watch but not edit.';
   if (takenElsewhere(pid)) return `${me} is already linked to another phone in this game. Ask the organizer to tap “Reset phone” next to your name.`;
-  if (!isAllowed(pid)) return 'The organizer hasn\'t let you edit yet. They can do it on their Players tab.';
+  if (!isAllowed(pid)) return 'The organizer hasn\'t let you edit yet. They can do it in Game options on the Courts tab.';
   return 'Hang on, linking this phone…';
 }
 const todaysGames = () => Object.entries(games).filter(([, g]) => g && g.day === today() && g.players)
@@ -425,7 +425,7 @@ function render(force = false) {
   v.innerHTML = screen ? ({ here: viewHere, group: viewGroup, setup: viewSetup })[screen.kind]()
     : ({ home: viewHome, live: viewLive, standings: viewStandings, players: viewPlayers })[tab]();
   // The "someone new" sheet keeps what's being typed; it doesn't depend on live data.
-  if (sheetState && sheetState.type !== 'newp' && sheetState.type !== 'paste') renderSheet();
+  if (sheetState && sheetState.type !== 'newp' && sheetState.type !== 'paste' && !(sheetState.type === 'options' && document.activeElement?.id === 'game-rename')) renderSheet();
   fitBottomBar();
 }
 
@@ -637,13 +637,22 @@ function viewLive() {
     <div><div class="caps game-name">${esc(gameTitle(S))}</div><div class="live caps" style="margin-top:10px"><i></i>Live now</div><div class="xl b" style="margin-top:8px">Round ${ci + 1}</div></div>
     <div class="muted">${ci} played</div>
   </div>
+  ${roundTools()}
   ${myLine}
-  ${ownerView() ? `<div class="card allow-row" style="margin-bottom:16px">${allowAllSwitch()}</div>` : ''}
   <section class="stack">${r.games.map((g, gi) => gameCard(g, ci, gi)).join('')}</section>
   ${r.byes.length ? `<section><div class="sec-h"><span class="caps">Sitting out</span></div><div class="chips">${r.byes.map(p => `<span class="chip sit">${nm(p)}</span>`).join('')}</div></section>` : ''}
   ${upcoming ? `<section><div class="sec-h"><span class="caps">Coming up</span><span class="xs muted">Changes if someone joins or leaves</span></div><div class="stack">${upcoming}</div></section>` : ''}
-  ${done ? `<section><div class="sec-h"><span class="caps">Finished</span><span class="xs muted">Tap a game to fix its score</span></div><div class="stack">${done}</div></section>` : ''}
-  ${isOrganizer() ? '<section><button class="btn soft" data-act="end">End day / reset game</button></section>' : ''}`;
+  ${done ? `<section><div class="sec-h"><span class="caps">Finished</span><span class="xs muted">Tap a game to fix its score</span></div><div class="stack">${done}</div></section>` : ''}`;
+}
+
+// Under the round: win by 2 or 1 (anyone who can edit flips it), and the Game options button.
+function roundTools() {
+  const w = winByOf(S);
+  const seg = canManage()
+    ? `<div class="seg mini" role="group" aria-label="Games to 11">${[2, 1].map(x => `<button data-live-win-by="${x}" class="${w === x ? 'on' : ''}">Win by ${x}</button>`).join('')}</div>`
+    : `<span class="pill">To 11 · win by ${w}</span>`;
+  const opts = canManage() ? `<button class="chip ghost" data-act="options"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Game options</button>` : '';
+  return `<div class="round-tools">${seg}${opts}</div>`;
 }
 
 // Compact round card used for upcoming and finished rounds.
@@ -829,46 +838,25 @@ function viewPlayers() {
   const st = computeStats(S);
   const byId = Object.fromEntries(st.rows.map(r => [r.id, r]));
   const ids = Object.entries(S.players).sort((a, b) => a[1].order - b[1].order).map(([id]) => id);
-  const ci = currentIndex(S.rounds);
   const org = canManage();
   return `
   ${gameBar()}
   <div class="hero"><div><div class="caps">${esc(gameTitle(S))}${S.location && !sameName(S.name, S.location) ? ` · ${esc(S.location)}` : ''}</div><div class="xl b" style="margin-top:8px">Players</div></div><div class="muted">${activeIds(S).length} here</div></div>
-  ${accessCard()}
   ${!org ? '' : lateFromGroup()}
   ${!org ? '' : `<section>
-    <label class="caps" for="late-name">${gameGroup() ? 'Someone new' : 'Late arrival'}</label>
+    <label class="caps" for="late-name">Add a player</label>
     <form class="field" data-form="late-add"><input id="late-name" name="n" placeholder="Name" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button class="btn green" type="submit">Add</button></form>
     ${lateHint ? `<p class="hint warn" role="alert">${esc(dupeMsg(lateHint))}</p>` : ''}
-    <p class="xs muted" style="margin:8px 4px 0">New players go into the upcoming rounds. Players who already played keep their games.${gameGroup() ? ` New names are also saved to ${esc(gameGroup().name)}.` : ''}</p>
+    <p class="xs muted" style="margin:8px 4px 0">They join from the next round.${gameGroup() ? ` New names are also saved to ${esc(gameGroup().name)}.` : ''}</p>
   </section>`}
   <section>
     <div class="card"><ul class="plist">${ids.map((id, i) => {
       const p = S.players[id], r = byId[id] || { gp: 0, sits: 0 };
-      return `<li class="${p.active ? '' : 'gone'}"><span class="num">${i + 1}</span><span class="nm">${esc(p.name)}<div class="xs muted" style="font-weight:500">${r.gp} played · ${r.sits} sat</div>${editInfo(id)}</span>
-        ${editChip(id)}
+      return `<li class="${p.active ? '' : 'gone'}"><span class="num">${i + 1}</span><span class="nm">${esc(p.name)}<div class="xs muted" style="font-weight:500">${r.gp} played · ${r.sits} sat</div></span>
         ${org ? `<button class="toggle ${p.active ? '' : 'off'}" data-toggle="${id}">${p.active ? 'Here' : 'Left'}</button>` : `<span class="xs muted">${p.active ? 'Here' : 'Left'}</span>`}</li>`;
     }).join('')}</ul></div>
     ${org ? '<p class="xs muted" style="margin:8px 4px 0">Tap “Here” when someone leaves early. Their upcoming games get re-planned.</p>' : ''}
-  </section>
-  ${!isOrganizer() ? '' : `<section>
-    <label class="caps" for="game-rename">Game name</label>
-    <div class="field"><input id="game-rename" data-game-rename value="${esc(gameTitle(S))}" maxlength="${COURT_MAX}" autocomplete="off" autocapitalize="words" enterkeyhint="done"></div>
-  </section>`}
-  ${!org ? '' : `<section>
-    <label class="caps">Games to 11</label>
-    ${winBySeg(winByOf(S), 'live-win-by')}
-  </section>
-  <section>
-    <label class="caps">Courts</label>
-    <div class="seg">${[1, 2, 3, 4].map(c => `<button data-live-courts="${c}" class="${S.courts === c ? 'on' : ''}" aria-label="${c} court${c > 1 ? 's' : ''}">${c}</button>`).join('')}</div>
-  </section>
-  <section class="stack">
-    <button class="btn plain" data-act="reshuffle">${anyScore(S.rounds) ? 'Reshuffle upcoming rounds' : 'Reshuffle all rounds'}</button>
-    ${S.rounds[ci] && !S.rounds[ci].games.some(isScored) && anyScore(S.rounds) ? `<button class="btn plain" data-act="reshuffle-current">Reshuffle round ${ci + 1} too</button>` : ''}
-    ${isOrganizer() ? '<button class="btn soft" data-act="end">End day / reset game</button>' : ''}
-    <p class="xs muted" style="margin:0 4px">Everything clears on its own at midnight (Arizona time).</p>
-  </section>`}`;
+  </section>`;
 }
 
 // The game's group, if this phone has it (the organizer, or a helper with a copy).
@@ -912,24 +900,11 @@ function editChip(id) {
   return `<button class="chip ${on ? 'sel' : 'ghost'} can-edit" data-allow="${esc(id)}" aria-pressed="${on}">${on ? '✓ Can edit' : 'Can edit'}</button>`;
 }
 
-// The organizer's on/off switch, on the game page and the Players tab.
+// The organizer's on/off switch, in Game options.
 function allowAllSwitch() {
   const all = access.allowAll === true;
   return `<div class="set-h" style="margin:0"><span class="b">Let everyone in this game edit</span>
     <button class="toggle ${all ? '' : 'off'}" data-allow-all aria-pressed="${all}">${all ? 'On' : 'Off'}</button></div>`;
-}
-
-// Players tab: the organizer chooses who can edit; everyone else sees where they stand.
-function accessCard() {
-  if (isLocal() || !S.owner) return '';
-  if (S.owner === store.uid) {
-    const all = access.allowAll === true;
-    return `<section><div class="card pad">
-      ${allowAllSwitch()}
-      <p class="xs muted" style="margin:8px 0 0">${all ? 'Every player can enter scores and change the lineup from their own phone.' : 'Or tap “Can edit” next to the players who run things.'} They just need their name picked in the app. People not in the game can only watch. Only your phone can end or restart the game.</p>
-    </div></section>`;
-  }
-  return `<section><div class="note">${canManage() ? 'You can enter scores on any court and change the lineup.' : esc(lockedReason())}</div></section>`;
 }
 
 // ---------- Sheets ----------
@@ -1025,6 +1000,34 @@ function renderSheet() {
       <div class="sheet-h"><div><div class="lg b">Watching only</div></div><button class="x" data-act="close" aria-label="Close">✕</button></div>
       <p class="muted" style="margin-top:0">${esc(lockedReason())}</p>
       <div class="stack">${me ? '' : '<button class="btn" data-act="who">Pick your name</button>'}<button class="btn plain" data-act="close">OK</button></div></div>`;
+  } else if (sheetState.type === 'options') {
+    if (!S || !canManage()) return closeSheet();
+    const ci = currentIndex(S.rounds), org = isOrganizer();
+    const ids = Object.entries(S.players).sort((a, b) => a[1].order - b[1].order).map(([id]) => id);
+    const focused = document.activeElement?.id === 'game-rename';
+    sh.innerHTML = `<div class="wrap"><div class="grab"></div>
+      <div class="sheet-h"><div><div class="caps">${esc(gameTitle(S))}</div><div class="lg b" style="margin-top:4px">Game options</div></div><button class="x" data-act="close" aria-label="Close">✕</button></div>
+      ${org ? `<section class="set">
+        <label class="caps" for="game-rename">Game name</label>
+        <div class="field"><input id="game-rename" data-game-rename value="${esc(gameTitle(S))}" maxlength="${COURT_MAX}" autocomplete="off" autocapitalize="words" enterkeyhint="done"></div>
+      </section>` : ''}
+      ${ownerView() ? `<section class="set">
+        <div class="card pad">${allowAllSwitch()}
+          <p class="xs muted" style="margin:8px 0 0">${access.allowAll === true ? 'Every player can enter scores and change the lineup from their own phone.' : 'Or let just the players who run things edit.'} People not in the game can only watch. Only your phone can end or restart the game.</p>
+        </div>
+        ${access.allowAll === true ? '' : `<div class="card" style="margin-top:12px"><ul class="plist">${ids.map(id => `<li><span class="nm">${esc(name(id))}${editInfo(id)}</span>${editChip(id)}</li>`).join('')}</ul></div>`}
+      </section>` : ''}
+      <section class="set">
+        <label class="caps">Courts</label>
+        <div class="seg">${[1, 2, 3, 4].map(c => `<button data-live-courts="${c}" class="${S.courts === c ? 'on' : ''}" aria-label="${c} court${c > 1 ? 's' : ''}">${c}</button>`).join('')}</div>
+      </section>
+      <section class="set stack">
+        <button class="btn plain" data-act="reshuffle">${anyScore(S.rounds) ? 'Reshuffle upcoming rounds' : 'Reshuffle all rounds'}</button>
+        ${S.rounds[ci] && !S.rounds[ci].games.some(isScored) && anyScore(S.rounds) ? `<button class="btn plain" data-act="reshuffle-current">Reshuffle round ${ci + 1} too</button>` : ''}
+        ${org ? '<button class="btn soft" data-act="end">End day / reset game</button>' : ''}
+        <p class="xs muted" style="margin:0 4px">Everything clears on its own at midnight (Arizona time).</p>
+      </section></div>`;
+    if (focused) { const el = $('#game-rename'); if (el) { el.focus(); const v = el.value; el.setSelectionRange(v.length, v.length); } }
   } else if (sheetState.type === 'confirm-end') {
     sh.innerHTML = `<div class="wrap"><div class="grab"></div>
       <div class="lg b">End the day or start over?</div>
@@ -1319,6 +1322,7 @@ document.addEventListener('click', e => {
     case 'reshuffle': return mutate(s => (s ? replan(s, { includeCurrent: !anyScore(s.rounds) }) : undefined), 'Rounds reshuffled');
     case 'reshuffle-current': return mutate(s => (s ? replan(s, { includeCurrent: true }) : undefined), 'Round reshuffled');
     case 'end': return openSheet({ type: 'confirm-end' });
+    case 'options': return openSheet({ type: 'options' });
     case 'who': sheetState = null; return openSheet({ type: 'me' });
     case 'none-in': draft.names = []; addHint = null; return render();
     case 'alerts-on': return enableAlerts();
