@@ -33,9 +33,9 @@
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --paper: #2a2d32;
-  --card: #2a2d32;
-  --cream: #1e2024;
+  --paper: #1f2124;
+  --card: #1f2124;
+  --cream: #181a1d;
   --ink: #f5f5f6;
   --taupe: #d4d6da;
   --muted: #a9adb4;
@@ -49,13 +49,13 @@
   --tan: #8d9bab;
   --tan-dk: #a9b5c2;
   --line: rgba(255, 255, 255, 0.07);
-  --hi: rgba(255, 255, 255, 0.11);
-  --lo: rgba(0, 0, 0, 0.8);
+  --hi: rgba(255, 255, 255, 0.075);
+  --lo: rgba(0, 0, 0, 0.9);
   /* Deeper shadows and a faint lit edge, so the raised and pressed shapes read at night too. */
-  --raise: 10px 10px 22px var(--lo), -7px -7px 18px var(--hi), inset 1px 1px 0 rgba(255, 255, 255, 0.08);
-  --raise-sm: 5px 5px 11px var(--lo), -4px -4px 9px var(--hi), inset 1px 1px 0 rgba(255, 255, 255, 0.08);
-  --press: inset 6px 6px 12px var(--lo), inset -5px -5px 11px var(--hi);
-  --press-sm: inset 4px 4px 7px var(--lo), inset -3px -3px 7px var(--hi);
+  --raise: 10px 10px 22px var(--lo), -7px -7px 18px var(--hi), inset 1.5px 1.5px 0 rgba(255, 255, 255, 0.1);
+  --raise-sm: 5px 5px 11px var(--lo), -4px -4px 9px var(--hi), inset 1px 1px 0 rgba(255, 255, 255, 0.1);
+  --press: inset 6px 6px 12px var(--lo), inset -5px -5px 11px var(--hi), inset -1px -1px 0 rgba(255, 255, 255, 0.06);
+  --press-sm: inset 4px 4px 7px var(--lo), inset -3px -3px 7px var(--hi), inset -1px -1px 0 rgba(255, 255, 255, 0.06);
 }
 
 * { box-sizing: border-box; }
