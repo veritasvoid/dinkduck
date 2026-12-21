@@ -78,7 +78,8 @@ const newGameId = () => Date.now().toString(36) + Math.random().toString(36).sli
 // ---------- Who can change what ----------
 // Each phone signs in anonymously (store.uid). The phone that starts a game is its organizer and can
 // change anything. Everyone else needs the 6-digit game code (it rides along in the organizer's Share
-// link) and joins as one of the players; then they can enter and fix the score of any court.
+// link) and joins as one of the players; then they can score any court and change the lineup
+// (late arrivals, who left, courts, reshuffles). Only the organizer can end or restart the game.
 // The database rules (database.rules.json) enforce the same thing; this just keeps the screens honest.
 const CODES_KEY = 'dinkduck.codes'; // { gameId: { code, day } } for today's games this phone has a code for
 let mySeat = null;        // player id this phone joined the current game as
@@ -102,6 +103,7 @@ const isLocal = () => store?.mode === 'local';
 const isOrganizer = (s = S) => isLocal() || (!!s && (!s.owner || s.owner === store?.uid));
 const inGame = (g, pid) => !!pid && [...g.a, ...g.b].includes(pid);
 const canScore = () => isOrganizer() || !!mySeat;
+const canManage = canScore;
 // Old games get cleared by whoever is allowed to (the organizer, or anyone once a day has passed).
 const mayClear = g => isLocal() || !g.owner || g.owner === store?.uid || (g.createdAt || 0) < Date.now() - 86_400_000;
 const playerByName = n => S && Object.keys(S.players).find(id => S.players[id].name.toLowerCase() === String(n).toLowerCase());
@@ -269,21 +271,10 @@ function extend(s) {
 let extending = false;
 function extendSoon() {
   if (extending || !S || S.rounds.length - currentIndex(S.rounds) - 1 >= LOOKAHEAD) return;
-  if (!isOrganizer() && !mySeat) return;
+  if (!canManage()) return;
   extending = true;
-  const job = isOrganizer()
-    ? G.update(cur => { const s = normalize(cur); return s && s.day === today() ? extend(s) : undefined; })
-    : appendRounds();
-  job.catch(() => {}).finally(() => { extending = false; });
-}
-// A player's phone may only add new rounds (the rules refuse anything else), so write just those.
-function appendRounds() {
-  const from = S.rounds.length;
-  const s = extend(structuredClone(S));
-  if (!s) return Promise.resolve();
-  const add = {};
-  s.rounds.slice(from).forEach((r, k) => { add[`rounds/${from + k}`] = r; });
-  return store.update(`games/${gameId}`, add);
+  G.update(cur => { const s = normalize(cur); return s && s.day === today() ? extend(s) : undefined; })
+    .catch(() => {}).finally(() => { extending = false; });
 }
 
 function patchLeavers(s, round, activeList) {
@@ -634,7 +625,7 @@ function viewPlayers() {
   const byId = Object.fromEntries(st.rows.map(r => [r.id, r]));
   const ids = Object.entries(S.players).sort((a, b) => a[1].order - b[1].order).map(([id]) => id);
   const ci = currentIndex(S.rounds);
-  const org = isOrganizer();
+  const org = canManage();
   const inSession = new Set(Object.values(S.players).map(p => p.name.toLowerCase()));
   const regulars = rosterList().filter(p => !inSession.has(p.name.toLowerCase()));
   return `
@@ -662,7 +653,7 @@ function viewPlayers() {
   <section class="stack">
     <button class="btn plain" data-act="reshuffle">${anyScore(S.rounds) ? 'Reshuffle upcoming rounds' : 'Reshuffle all rounds'}</button>
     ${S.rounds[ci] && !S.rounds[ci].games.some(isScored) && anyScore(S.rounds) ? `<button class="btn plain" data-act="reshuffle-current">Reshuffle round ${ci + 1} too</button>` : ''}
-    <button class="btn soft" data-act="end">End day / reset game</button>
+    ${isOrganizer() ? '<button class="btn soft" data-act="end">End day / reset game</button>' : ''}
     <p class="xs muted" style="margin:0 4px">Everything clears on its own at midnight (Arizona time).</p>
   </section>`}`;
 }
@@ -674,13 +665,12 @@ function accessCard() {
     const code = knownCode(gameId);
     return `<section><div class="card pad"><div class="caps">Game code</div>
       <div class="xl b code" style="margin-top:8px">${code ? `${code.slice(0, 3)} ${code.slice(3)}` : '…'}</div>
-      <p class="xs muted" style="margin:8px 0 0">Players need this code (or your Share link, which has it) to enter scores. Once they join they can score any court. You're the organizer on this phone, so you can fix any score and change players and rounds.</p></div></section>`;
+      <p class="xs muted" style="margin:8px 0 0">Players need this code (or your Share link, which has it) to enter scores and change the lineup. Only this phone can end or restart the game.</p></div></section>`;
   }
   const meP = mySeat && S.players[mySeat];
   return `<section><div class="note">${meP
-    ? `You joined as <b>${esc(meP.name)}</b>. You can enter and fix the score of any court.`
-    : 'Only players in this game can enter scores. Tap any game to join with the game code from the organizer.'}
-    Adding or removing players and reshuffling rounds is done on the organizer's phone.</div></section>`;
+    ? `You joined as <b>${esc(meP.name)}</b>. You can enter and fix scores on any court and change the lineup below.`
+    : 'Only players in this game can enter scores or change the lineup. Tap any game to join with the game code from the organizer.'}</div></section>`;
 }
 
 // ---------- Sheets ----------

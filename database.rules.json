@@ -6,7 +6,7 @@
       "games": {
         ".read": true,
         "$game": {
-          ".write": "auth != null && ((!data.exists() && newData.child('owner').val() == auth.uid) || (data.exists() && data.child('owner').val() == auth.uid) || (data.exists() && !data.child('owner').exists() && !newData.child('owner').exists()) || (data.exists() && !newData.exists() && data.child('createdAt').val() < now - 86400000))",
+          ".write": "auth != null && ((!data.exists() && newData.child('owner').val() == auth.uid) || (data.exists() && data.child('owner').val() == auth.uid) || (data.exists() && !data.child('owner').exists() && !newData.child('owner').exists()) || (data.exists() && !newData.exists() && data.child('createdAt').val() < now - 86400000) || (data.exists() && newData.exists() && data.child('owner').exists() && root.child('dinkduck/seats/' + $game + '/' + auth.uid + '/player').exists()))",
           ".validate": "newData.hasChildren(['day', 'players']) && $game.matches(/^[a-z0-9-]{4,40}$/)",
           "day": {
             ".validate": "newData.isString() && newData.val().length == 10"
@@ -29,13 +29,11 @@
           },
           "rounds": {
             "$r": {
-              ".write": "auth != null && !data.exists() && newData.exists() && root.child('dinkduck/games/' + $game).exists() && root.child('dinkduck/seats/' + $game + '/' + auth.uid + '/player').exists()",
               ".validate": "newData.hasChildren(['games'])",
               "games": {
                 "$g": {
                   ".validate": "newData.hasChildren(['court', 'a', 'b'])",
                   "score": {
-                    ".write": "auth != null && data.parent().exists() && root.child('dinkduck/seats/' + $game + '/' + auth.uid + '/player').exists()",
                     "a": {
                       ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99"
                     },
