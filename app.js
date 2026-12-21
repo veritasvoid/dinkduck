@@ -420,9 +420,9 @@ function render(force = false) {
   const v = $('#view');
   if (screen && S && tab !== 'home') screen = null;
   document.body.classList.toggle('focus', !!screen);
-  document.body.classList.toggle('home', !screen && tab === 'home');
+  document.body.classList.toggle('home', (!screen && tab === 'home') || screen?.kind === 'start');
   document.body.classList.toggle('nogame', !gameId);
-  v.innerHTML = screen ? ({ here: viewHere, group: viewGroup, setup: viewSetup })[screen.kind]()
+  v.innerHTML = screen ? ({ start: viewStart, here: viewHere, group: viewGroup, setup: viewSetup })[screen.kind]()
     : ({ home: viewHome, live: viewLive, standings: viewStandings, players: viewPlayers })[tab]();
   // The "someone new" sheet keeps what's being typed; it doesn't depend on live data.
   if (sheetState && sheetState.type !== 'newp' && sheetState.type !== 'paste' && !(sheetState.type === 'options' && document.activeElement?.id === 'game-rename')) renderSheet();
@@ -464,15 +464,28 @@ function gameCard(g, ri, gi, big = true) {
 }
 
 const CHEVRON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
+const PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg>';
+const PENCIL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>';
+const LINK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>';
 const GEAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
 
-// One row in the home screen's "Start a game" list: a group, or a game without one.
-function groupRow(g) {
-  const n = g.players.length;
-  const bits = [`${n} player${n === 1 ? '' : 's'}`, g.place && !sameName(g.place, g.name) ? g.place : '', `${g.courts} court${g.courts === 1 ? '' : 's'}`].filter(Boolean);
-  return `<button class="row" data-group-start="${esc(g.id)}" aria-label="Start a game with ${esc(g.name)}">
-    <span class="t"><span class="b">${esc(g.name)}</span><span class="xs muted">${esc(bits.join(' · '))}</span></span>
-    <span class="go sm">${CHEVRON}</span>
+// The day a group last played: the latest day any of its players played.
+const groupLast = g => g.players.reduce((m, p) => (p.last && p.last > m ? p.last : m), '');
+const AV_COLORS = ['var(--acc)', 'var(--tan)', 'var(--mustard)', 'var(--green)'];
+const initial = n => (Array.from(n.trim())[0] || '?').toUpperCase();
+
+// One group on the Start a game page: name, place, when it last played, and who's in it.
+function groupCard(g) {
+  const ps = sortedPlayers(g);
+  const last = groupLast(g);
+  const when = last ? (shortDate(last) === 'Today' ? 'played today' : `last played ${shortDate(last)}`) : '';
+  const meta = [g.place && !sameName(g.place, g.name) ? g.place : '', when].filter(Boolean).join(' · ') || `${g.courts} court${g.courts === 1 ? '' : 's'}`;
+  const shown = ps.slice(0, 4);
+  const more = ps.length - shown.length;
+  const who = ps.length ? `${shown.map(p => esc(p.name)).join(', ')}${more ? ` +${more}` : ''}` : 'No one in it yet';
+  return `<button class="card gcard" data-group-start="${esc(g.id)}" aria-label="Start a game with ${esc(g.name)}">
+    <span class="gcard-top"><span class="t"><span class="gname">${esc(g.name)}</span><span class="xs muted">${esc(meta)}</span></span><span class="go">${PLAY}</span></span>
+    <span class="gcard-who">${shown.length ? `<span class="avs" aria-hidden="true">${shown.map((p, i) => `<i style="background:${AV_COLORS[i % 4]}">${esc(initial(p.name))}</i>`).join('')}</span>` : ''}<span class="xs muted">${who}</span></span>
   </button>`;
 }
 
@@ -491,42 +504,41 @@ function liveRow(g) {
   </button>`;
 }
 
-// Home: the logo up top, then starting a game right away, then today's games in a compact list.
+// Home: the logo, one Start a game button, then any games running today.
 function viewHome() {
   const list = todaysGames().sort((a, b) => (b.id === gameId) - (a.id === gameId));
-  const n = list.length;
-  const status = n ? `${n} game${n === 1 ? '' : 's'} live today` : 'No game on yet today';
-  const hero = `
+  const recent = groups.map(g => ({ g, d: groupLast(g) })).filter(x => x.d).sort((a, b) => b.d.localeCompare(a.d))[0]?.g;
+  const lastTxt = recent ? `<p class="xs muted home-last">Last time: <b>${esc(recent.name)}</b>${recent.place ? ` at ${esc(recent.place)}` : ''}</p>` : '';
+  const live = list.length ? `<section class="home-live">
+    <div class="sec-h"><span class="caps live-h"><i class="dot on"></i>Live now</span></div>
+    <div class="card rows">${list.map(liveRow).join('')}</div></section>` : '';
+  return `
   <div class="home-top"><button class="chip ghost set-chip" data-act="who" aria-label="Settings">${GEAR}<span>${me ? esc(me) : 'Settings'}</span></button></div>
   <div class="home-hero">
     <img class="dish" src="icons/logo-512.png" alt="Dink&amp;Duck logo">
     <div class="brand big">Dink<span>&amp;</span>Duck</div>
     <p class="dedication">Dedicated to the only guy who can lose points to inanimate objects, Greg.</p>
-    <div class="where center"><i class="dot ${n ? 'on' : ''}"></i><span>${status}</span></div>
-  </div>`;
-  const live = n ? `<section>
-    <div class="sec-h"><span class="caps">Live today</span><span class="xs muted">Tap to follow</span></div>
-    <div class="card rows">${list.map(liveRow).join('')}</div></section>` : '';
-  if (!groups.length) return `${hero}
-  <div class="stack">
-    <button class="btn" data-act="group-new">Make a group</button>
-    <button class="btn plain" data-act="new-game">Start a one-off game</button>
-    <button class="btn plain" data-act="group-paste">Add a group someone sent you</button>
   </div>
-  <p class="xs muted" style="margin:12px 4px 0;text-align:center">A group remembers your crew, so starting a game is just ticking who's here.</p>
+  <button class="btn home-go" data-act="start-page">${PLAY}Start a game</button>
+  ${lastTxt}
   ${live}`;
-  return `${hero}
-  <section class="home-start">
-    <div class="sec-h"><span class="caps">Start a game</span><span class="xs muted">Tap your group</span></div>
-    <div class="card rows">${groups.map(groupRow).join('')}
-      <button class="row" data-act="new-game"><span class="t"><span class="b">One-off game</span><span class="xs muted">No group, type the names</span></span><span class="chev">${CHEVRON}</span></button>
-    </div>
-    <div class="duo">
-      <button class="btn plain sm add-green" data-act="group-new">+ New group</button>
-      <button class="btn plain sm" data-act="group-paste">Add a shared group</button>
-    </div>
+}
+
+// Start a game: your groups, a one-off game, and adding a group someone shared.
+function viewStart() {
+  const empty = `<button class="card gcard gcard-empty" data-act="group-new"><span class="gname">Make your first group</span><span class="xs muted">A group remembers your crew, so starting a game is just ticking who's here.</span></button>`;
+  return `
+  <div class="topbar"><button class="back" data-act="back">‹ Back</button></div>
+  <div class="hero tight"><div class="xl b">Start a game</div></div>
+  <section>
+    <div class="sec-h center-h"><span class="caps">Your groups</span>${groups.length ? '<button class="chip add" data-act="group-new">+ New group</button>' : ''}</div>
+    <div class="gcards">${groups.length ? groups.map(groupCard).join('') : empty}</div>
   </section>
-  ${live}`;
+  <section>
+    <div class="sec-h"><span class="caps">No group</span></div>
+    <div class="card rows"><button class="row" data-act="new-game"><span class="ic">${PENCIL}</span><span class="t"><span class="b">One-off game</span><span class="xs muted">Type the names for today only</span></span><span class="chev">${CHEVRON}</span></button></div>
+  </section>
+  <button class="linkbtn shared-link" data-act="group-paste">${LINK}Add a group someone shared with you</button>`;
 }
 
 // Before a game: pick who's here from the group. The tabs are hidden so there's nothing to tap by mistake.
@@ -1288,7 +1300,7 @@ document.addEventListener('click', e => {
     case 'group-new': {
       const g = cleanGroup({ id: newGroupId(), name: '', place: homePlace(), courts: 2, players: [] });
       groups.push(g); saveGroups();
-      screen = { kind: 'group', gid: g.id, isNew: true }; groupHint = null;
+      screen = { kind: 'group', gid: g.id, isNew: true, from: screen?.kind === 'start' ? 'start' : null }; groupHint = null;
       window.scrollTo(0, 0); render(true);
       setTimeout(() => $('#grp-name')?.focus(), 50);
       return;
@@ -1345,6 +1357,7 @@ document.addEventListener('click', e => {
       openGame(null);
       return clearGame(id).then(() => toast('Game ended. See you next time!')).catch(() => toast('Could not save. Check your connection.'));
     }
+    case 'start-page': screen = { kind: 'start' }; window.scrollTo(0, 0); return render(true);
     case 'lobby': screen = null; tab = 'home'; window.scrollTo(0, 0); return render(true);
     case 'new-game': screen = { kind: 'setup' }; draft.groupId = null; draft.name = ''; draft.names = []; addHint = null;
       draft.location = homePlace(); draft.winBy = 2; placeOpen = false; window.scrollTo(0, 0); return render(true);
@@ -1388,8 +1401,10 @@ function goBack() {
     tidyGroup(g);
     if (screen.from === 'here' && findGroup(screen.gid)) { screen = { kind: 'here', gid: screen.gid }; return render(true); }
   }
+  // Who's here, a one-off game and a new group all start from the Start a game page, so Back returns there.
+  const toStart = screen?.kind === 'here' || screen?.kind === 'setup' || (screen?.kind === 'group' && screen.from === 'start');
   if (screen?.kind === 'here' || screen?.kind === 'setup') { draft.names = []; draft.groupId = null; draft.name = ''; addHint = null; }
-  screen = null; tab = 'home'; groupHint = null;
+  screen = toStart ? { kind: 'start' } : null; tab = 'home'; groupHint = null;
   window.scrollTo(0, 0);
   render(true);
 }
@@ -1428,7 +1443,7 @@ function importGroup(g) {
   if (g.place && courtIndex(g.place) === -1) { courts.push(g.place); saveCourts(); }
   saveGroups();
   closeSheet();
-  screen = null; tab = 'home';
+  screen = { kind: 'start' }; tab = 'home';
   render(true);
   toast(have ? `${have.name} updated` : `${g.name} added. Tap it to start a game`);
 }
