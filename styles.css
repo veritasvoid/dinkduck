@@ -220,6 +220,8 @@ label.caps { display: block; margin: 0 4px 10px; }
 .stepper .val { text-align: center; flex: 1; }
 
 /* Notes are pressed in, like a message set into the page */
+.hint { margin: 8px 4px 0; font-size: 14px; line-height: 1.4; }
+.hint.warn { color: var(--ink); background: var(--paper); box-shadow: var(--press-sm); border-left: 4px solid var(--acc); border-radius: 12px; padding: 10px 14px; margin: 10px 0 0; }
 .note { background: var(--paper); box-shadow: var(--press); border-radius: 20px; padding: 14px 18px; font-size: 15px; color: var(--ink); }
 .note.red { color: var(--red); }
 

@@ -15,10 +15,12 @@ Popcorn-style pickleball round robin for the crew. Dedicated to Greg, the only g
 - Games to 11, win by 2
 - Standings for the day: record, win %, point diff, top performer, hot streak, biggest win
 - Fun badges on the standings (Undefeated, Comeback Kid, Giant Slayer, Overtime Hero, ...)
-- Saved regulars: everyone who has played is remembered (never cleared); on game day tick who showed up
+- No saved player list: the organizer types who's playing for each game. Names stay with that game until it ends or
+  clears at midnight, and nothing is kept for next time. Two players can't share a name in one game; the app asks
+  for a last initial instead ("Mike B")
 - Round alerts: "You're up on Court 2 with X vs. Y and Z" or "You're sitting this round", with a bell to mute
 - Dark mode (Auto / Light / Dark, per phone). Auto follows the phone if it switches light/dark on its own, otherwise it goes dark from sunset to sunrise (worked out from the time zone, no location prompt)
-- Games clear at midnight Arizona time; the regulars list stays
+- Games clear at midnight Arizona time
 - Installable to the home screen (iPhone: Share > Add to Home Screen; Android: menu > Install app)
 
 ## Files
@@ -39,7 +41,7 @@ Plain static files, no build step. `scheduler.js` is the rotation logic, `app.js
 
 Without a config the app runs on one device only, which is handy for trying it out.
 
-Whenever `database.rules.json` changes (it did for multiple games, regulars, alerts, custom courts, score locking and 3 or 4 courts), paste it into
+Whenever `database.rules.json` changes (it did for multiple games, regulars, removing regulars, alerts, custom courts, score locking and 3 or 4 courts), paste it into
 the Rules tab again and publish.
 
 ## Who can change what
