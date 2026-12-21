@@ -1,6 +1,6 @@
 import { planRounds } from './scheduler.js?v=12';
-import { createStore } from './store.js?v=12';
-import * as push from './push.js?v=12';
+import { createStore } from './store.js?v=13';
+import * as push from './push.js?v=13';
 
 // ---------- Constants ----------
 const TZ = 'America/Phoenix';
@@ -29,11 +29,18 @@ function normalize(s) {
   return s;
 }
 
-// A finished score: first to 11, win by 2 (and a game past 11 ends at a 2-point lead).
-function scoreProblem(a, b) {
+// A finished score: first to 11. Win by 2 (the default): a game past 11 ends at a 2-point lead.
+// Win by 1: the game ends as soon as a team reaches 11.
+const winByOf = s => (s?.winBy === 1 ? 1 : 2);
+function scoreProblem(a, b, winBy = winByOf(S)) {
   if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0) return 'Enter both scores.';
   const hi = Math.max(a, b), lo = Math.min(a, b);
   if (hi < 11) return 'Games go to 11.';
+  if (winBy === 1) {
+    if (hi === lo) return 'A game can\'t end in a tie.';
+    if (hi > 11) return `This game is win by 1, so it ends at 11 (11-${Math.min(lo, 10)}).`;
+    return null;
+  }
   if (hi - lo < 2) return 'Need to win by 2.';
   if (hi > 11 && hi - lo !== 2) return `Past 11 the game ends at a 2-point lead (${lo + 2}-${lo}).`;
   return null;
@@ -46,7 +53,7 @@ let gameId = null;       // its id under dinkduck/games/
 let games = {};          // every game running today, for the home list
 let unwatchGame = null;
 const GAME_KEY = 'dinkduck.game'; // last game this phone followed, so reopening the app goes straight back
-let tab = 'live';
+let tab = 'home';      // 'home' | 'live' | 'standings' | 'players'
 // Courts (places) are per phone, so a crew in another city never sees ours. Phones that already
 // used the app before this list existed start with the two original places.
 let courts = (() => {
@@ -61,7 +68,19 @@ const saveCourts = () => { try { localStorage.setItem(COURTS_KEY, JSON.stringify
 const cleanCourt = n => String(n || '').trim().replace(/\s+/g, ' ').slice(0, COURT_MAX);
 const courtIndex = n => courts.findIndex(c => c.toLowerCase() === n.toLowerCase());
 const NEW_PLACE = '\u0001new'; // the "Add a new place" row in a place dropdown
-let draft = { location: '', courts: 2, rounds: null, names: [], name: '', groupId: null };
+// Home court: the place this phone plays at most. It fills in on its own when a game or group is set up.
+// Phones that already had places start with the first one as home.
+const HOME_KEY = 'dinkduck.homecourt';
+let homeCourt = (() => {
+  try {
+    const h = localStorage.getItem(HOME_KEY);
+    if (h != null) return h;
+    return courts[0] || '';
+  } catch { return ''; }
+})();
+const saveHome = () => { try { localStorage.setItem(HOME_KEY, homeCourt); } catch {} };
+const homePlace = () => (homeCourt && courtIndex(homeCourt) !== -1 ? courts[courtIndex(homeCourt)] : '');
+let draft = { location: '', courts: 2, rounds: null, names: [], name: '', groupId: null, winBy: 2 };
 
 // ---------- My groups ----------
 // Each organizer keeps their own groups on this phone, the same way as courts: a name, the usual
@@ -80,6 +99,7 @@ function cleanGroup(g) {
   return {
     id: String(g?.id || '').replace(/[^\w-]/g, '').slice(0, 24) || newGroupId(),
     name: cleanCourt(g?.name), place: cleanCourt(g?.place), courts: [1, 2, 3, 4].includes(+g?.courts) ? +g.courts : 2, players,
+    winBy: +g?.winBy === 1 ? 1 : 2,
   };
 }
 let groups = (() => {
@@ -390,16 +410,20 @@ function render(force = false) {
   const active = document.activeElement;
   if (!force && active && $('#view').contains(active) && active.tagName === 'INPUT') { pendingRender = true; return; }
   pendingRender = false;
+  if (!gameId) tab = 'home';
   document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   const n = todaysGames().length;
   $('#where').textContent = S ? gameTitle(S) : n ? `${n} game${n === 1 ? '' : 's'} today` : 'No game yet today';
   const meChip = $('#me-chip');
-  meChip.textContent = me ? me : 'Pick name';
+  meChip.innerHTML = `${GEAR}<span>${me ? esc(me) : 'Settings'}</span>`;
   meChip.classList.toggle('sel', !!me);
   const v = $('#view');
-  if (screen && S) screen = null;
+  if (screen && S && tab !== 'home') screen = null;
   document.body.classList.toggle('focus', !!screen);
-  v.innerHTML = screen ? (screen.kind === 'here' ? viewHere() : viewGroup()) : ({ live: viewLive, standings: viewStandings, players: viewPlayers })[tab]();
+  document.body.classList.toggle('home', !screen && tab === 'home');
+  document.body.classList.toggle('nogame', !gameId);
+  v.innerHTML = screen ? ({ here: viewHere, group: viewGroup, setup: viewSetup })[screen.kind]()
+    : ({ home: viewHome, live: viewLive, standings: viewStandings, players: viewPlayers })[tab]();
   // The "someone new" sheet keeps what's being typed; it doesn't depend on live data.
   if (sheetState && sheetState.type !== 'newp' && sheetState.type !== 'paste') renderSheet();
 }
@@ -413,90 +437,84 @@ function gameCard(g, ri, gi, big = true) {
     ? `Final${g.score.at ? ` · ${clock(g.score.at)}` : ''}${g.score.by ? ` · ${esc(g.score.by)}` : ''}`
     : '<span class="tap">Tap to enter score</span>';
   return `
-  <button class="card game pop" data-score="${ri}:${gi}" aria-label="Court ${g.court} score">
-    <div class="game-h"><span class="caps">Court ${g.court}</span>${done ? '' : '<span class="live xs b"><i></i>On court</span>'}</div>
+  <button class="card game pop ${done ? 'done' : ''}" data-score="${ri}:${gi}" aria-label="Court ${g.court} score">
+    <div class="game-h"><span class="caps">Court ${g.court}</span>${done ? '<span class="pill final">✓ Final</span>' : '<span class="live xs b"><i></i>On court</span>'}</div>
     <div class="team ${aWin ? 'win' : ''}"><span class="swatch"></span><div class="names">${teamNames(g.a)}</div><div class="pts">${done ? g.score.a : '–'}</div></div>
     <div class="team tb ${bWin ? 'win' : ''}"><span class="swatch"></span><div class="names">${teamNames(g.b)}</div><div class="pts">${done ? g.score.b : '–'}</div></div>
     <div class="game-f">${foot}</div>
   </button>`;
 }
 
-function emptyState() {
-  return `
-  <div class="empty">
-    <img src="icons/logo-512.png" alt="">
-    <div class="lg b">No game on yet today</div>
-    <p class="muted">Make a group for each crew you play with. Then starting a game is just ticking who's here.</p>
-  </div>
-  <div class="stack">
-    <button class="btn" data-act="group-new">Make a group</button>
-    <button class="btn plain" data-act="new-game">Start a one-off game</button>
-    <button class="btn plain" data-act="group-paste">Add a group someone sent you</button>
-  </div>`;
-}
-
 const CHEVRON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
-function groupCard(g) {
+const GEAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
+
+// One row in the home screen's "Start a game" list: a group, or a game without one.
+function groupRow(g) {
   const n = g.players.length;
-  const bits = [`${n} player${n === 1 ? '' : 's'}`, sameName(g.place, g.name) ? '' : g.place, `${g.courts} court${g.courts === 1 ? '' : 's'}`].filter(Boolean);
-  return `<button class="card grp pop" data-group-start="${esc(g.id)}" aria-label="Start a game with ${esc(g.name)}">
-    <span class="t"><span class="lg b">${esc(g.name)}</span><span class="muted">${esc(bits.join(' · '))}</span></span>
-    <span class="go">${CHEVRON}</span>
+  const bits = [`${n} player${n === 1 ? '' : 's'}`, g.place && !sameName(g.place, g.name) ? g.place : '', `${g.courts} court${g.courts === 1 ? '' : 's'}`].filter(Boolean);
+  return `<button class="row" data-group-start="${esc(g.id)}" aria-label="Start a game with ${esc(g.name)}">
+    <span class="t"><span class="b">${esc(g.name)}</span><span class="xs muted">${esc(bits.join(' · '))}</span></span>
+    <span class="go sm">${CHEVRON}</span>
   </button>`;
 }
 
-function lobbyCard(g) {
+// A game running today, as one compact row on the home screen.
+function liveRow(g) {
   const players = Object.values(g.players);
   const here = players.filter(p => p.active !== false).length;
   const ci = currentIndex(g.rounds);
   const mineHere = me && players.some(p => sameName(p.name, me));
-  const bits = [g.host ? `Run by <b>${esc(g.host)}</b>` : '', `Round <b>${Math.min(ci + 1, Math.max(g.rounds.length, 1))}</b>`,
-    `<b>${here}</b> players`, `<b>${g.courts}</b> court${g.courts === 1 ? '' : 's'}`].filter(Boolean);
-  return `
-    <button class="card lobby-game pop" data-open="${esc(g.id)}">
-      <div class="lg-top"><span class="live caps"><i></i>Live</span>${mineHere ? '<span class="pill green">You\'re in this one</span>' : `<span class="xs muted">Started ${g.createdAt ? clock(g.createdAt) : 'today'}</span>`}</div>
-      <div class="lg b" style="margin-top:8px">${esc(gameTitle(g))}</div>
-      <div class="lg-meta">${bits.map(b => `<span>${b}</span>`).join('')}</div>
-      <div class="lg-names xs muted">${players.slice(0, 8).map(p => esc(p.name)).join(', ')}${players.length > 8 ? ` +${players.length - 8}` : ''}</div>
-    </button>`;
+  const bits = [g.location && !sameName(g.location, gameTitle(g)) ? g.location : '', `Round ${Math.min(ci + 1, Math.max(g.rounds.length, 1))}`, `${here} players`].filter(Boolean);
+  const tag = g.id === gameId ? '<span class="pill">Open</span>' : mineHere ? '<span class="pill green">You\'re in</span>' : '';
+  return `<button class="row" data-open="${esc(g.id)}">
+    <span class="live" aria-hidden="true"><i></i></span>
+    <span class="t"><span class="b">${esc(gameTitle(g))}</span><span class="xs muted">${esc(bits.join(' · '))}</span></span>
+    ${tag || `<span class="chev">${CHEVRON}</span>`}
+  </button>`;
 }
 
-// Today's games, listed under the place they're at, so two games at Barney Farms are easy to tell apart.
-function gamesByPlace(list) {
-  const places = [...new Set(list.map(g => g.location || ''))];
-  return places.map(p => `<div class="caps place-h">${p ? `At ${esc(p)}` : 'Other games'}</div>
-    <div class="stack">${list.filter(g => (g.location || '') === p).map(lobbyCard).join('')}</div>`).join('');
-}
-
-// Home: your groups (tap one to start), then every game running today.
-function viewLobby() {
-  const list = todaysGames();
-  if (!list.length && !groups.length) return emptyState();
-  const running = list.length ? `<section>
-    <div class="sec-h"><span class="caps">Games today</span><span class="xs muted">${list.length} running · tap to watch</span></div>
-    ${gamesByPlace(list)}</section>` : '';
-  if (!groups.length) return `
-  ${running}
-  <section class="stack"><button class="btn" data-act="new-game">Start a new game</button>
-    <button class="btn plain" data-act="group-new">Make a group</button>
-    <p class="xs muted" style="margin:0 4px;text-align:center">A group remembers your crew, so next time you just tick who's here.</p></section>`;
-  return `
-  <section>
+// Home: the logo up top, then starting a game right away, then today's games in a compact list.
+function viewHome() {
+  const list = todaysGames().sort((a, b) => (b.id === gameId) - (a.id === gameId));
+  const n = list.length;
+  const status = n ? `${n} game${n === 1 ? '' : 's'} live today` : 'No game on yet today';
+  const hero = `
+  <div class="home-top"><button class="chip ghost set-chip" data-act="who" aria-label="Settings">${GEAR}<span>${me ? esc(me) : 'Settings'}</span></button></div>
+  <div class="home-hero">
+    <img class="dish" src="icons/logo-512.png" alt="Dink&amp;Duck logo">
+    <div class="brand big">Dink<span>&amp;</span>Duck</div>
+    <p class="dedication">Dedicated to the only guy who can lose points to inanimate objects, Greg.</p>
+    <div class="where center"><i class="dot ${n ? 'on' : ''}"></i><span>${status}</span></div>
+  </div>`;
+  const live = n ? `<section>
+    <div class="sec-h"><span class="caps">Live today</span><span class="xs muted">Tap to follow</span></div>
+    <div class="card rows">${list.map(liveRow).join('')}</div></section>` : '';
+  if (!groups.length) return `${hero}
+  <div class="stack">
+    <button class="btn" data-act="group-new">Make a group</button>
+    <button class="btn plain" data-act="new-game">Start a one-off game</button>
+    <button class="btn plain" data-act="group-paste">Add a group someone sent you</button>
+  </div>
+  <p class="xs muted" style="margin:12px 4px 0;text-align:center">A group remembers your crew, so starting a game is just ticking who's here.</p>
+  ${live}`;
+  return `${hero}
+  <section class="home-start">
     <div class="sec-h"><span class="caps">Start a game</span><span class="xs muted">Tap your group</span></div>
-    <div class="stack">${groups.map(groupCard).join('')}</div>
-    <div class="stack" style="margin-top:20px">
-      <button class="btn plain add-green" data-act="group-new">+ Make a new group</button>
-      <button class="btn plain" data-act="new-game">Start without a group</button>
+    <div class="card rows">${groups.map(groupRow).join('')}
+      <button class="row" data-act="new-game"><span class="t"><span class="b">One-off game</span><span class="xs muted">No group, type the names</span></span><span class="chev">${CHEVRON}</span></button>
+    </div>
+    <div class="duo">
+      <button class="btn plain sm add-green" data-act="group-new">+ New group</button>
+      <button class="btn plain sm" data-act="group-paste">Add a shared group</button>
     </div>
   </section>
-  ${running}
-  <section><button class="btn plain" data-act="group-paste">Add a group someone sent you</button></section>`;
+  ${live}`;
 }
 
 // Before a game: pick who's here from the group. The tabs are hidden so there's nothing to tap by mistake.
 function viewHere() {
   const g = findGroup(screen.gid);
-  if (!g) { screen = null; return viewLobby(); }
+  if (!g) { screen = null; return viewHome(); }
   const n = draft.names.length;
   const picked = new Set(draft.names.map(normName));
   const extra = draft.names.filter(x => !inGroup(g, x)).map(x => ({ name: x, isNew: true }));
@@ -515,14 +533,17 @@ function viewHere() {
   return `
   <div class="topbar"><button class="back" data-act="back">‹ Back</button><button class="back" data-group-edit="${esc(g.id)}">Edit group</button></div>
   <div class="hero tight"><div><div class="xl b">Who's here?</div><div class="muted" style="margin-top:6px">${esc(g.name)} · ${g.players.length} player${g.players.length === 1 ? '' : 's'}</div></div></div>
+  ${nameField(g.name)}
   <section class="card sum">
-    <label class="sum-row"><span class="sum-k">Game name</span><input class="sum-in" data-draft-name value="${esc(draft.name)}" maxlength="${COURT_MAX}" placeholder="${esc(defaultGameName(g.name))}" autocomplete="off" autocapitalize="words" enterkeyhint="done"></label>
-    <div class="sum-row"><span class="sum-k">Place</span><span class="sum-v">${esc(draft.location || 'No place')} · ${courtsTxt}</span><button class="linkbtn" data-act="place-toggle">${placeOpen ? 'Done' : 'Change'}</button></div>
+    <div class="sum-row"><span class="sum-k">Place</span><span class="sum-v">${esc(draft.location || 'No place')}<span class="xs muted sum-sub">${courtsTxt} · win by ${draft.winBy}</span></span><button class="linkbtn" data-act="place-toggle">${placeOpen ? 'Done' : 'Change'}</button></div>
     ${placeOpen ? `<div class="place-pick">
       <label class="caps">Where</label>
       ${placeSelect(draft.location, 'draft')}
+      ${homeHint(draft.location)}
       <label class="caps" style="margin-top:16px">Courts</label>
       <div class="seg">${[1, 2, 3, 4].map(c => `<button data-courts="${c}" class="${draft.courts === c ? 'on' : ''}" aria-label="${c} court${c > 1 ? 's' : ''}">${c}</button>`).join('')}</div>
+      <label class="caps" style="margin-top:16px">Games to 11</label>
+      ${winBySeg(draft.winBy)}
     </div>` : ''}
   </section>
   <section>
@@ -543,7 +564,7 @@ function viewHere() {
 // A group's own page: name, usual place and courts, who's in it, send a copy, delete.
 function viewGroup() {
   const g = findGroup(screen.gid);
-  if (!g) { screen = null; return viewLobby(); }
+  if (!g) { screen = null; return viewHome(); }
   const n = g.players.length;
   return `
   <div class="topbar"><button class="back" data-act="back">‹ Back</button></div>
@@ -555,10 +576,15 @@ function viewGroup() {
   <section>
     <label class="caps">Usual place</label>
     ${placeSelect(g.place, 'group')}
+    ${homeHint(g.place)}
   </section>
   <section>
     <label class="caps">Usual courts</label>
     <div class="seg">${[1, 2, 3, 4].map(c => `<button data-gcourts="${c}" class="${g.courts === c ? 'on' : ''}" aria-label="${c} court${c > 1 ? 's' : ''}">${c}</button>`).join('')}</div>
+  </section>
+  <section>
+    <label class="caps">Games to 11</label>
+    ${winBySeg(g.winBy, 'gwin-by')}
   </section>
   <section>
     <label class="caps" for="grp-add">Players · ${n}</label>
@@ -576,7 +602,7 @@ function viewGroup() {
 }
 
 function viewLive() {
-  if (!S) return gameId ? loading() : viewLobby();
+  if (!S) return gameId ? loading() : viewHome();
   const rounds = S.rounds;
   if (!rounds.length) return `<div class="note">Add at least 4 players to build rounds.</div>`;
   const ci = Math.min(currentIndex(rounds), rounds.length - 1);
@@ -596,7 +622,7 @@ function viewLive() {
   ${myLine}
   ${ownerView() ? `<div class="card allow-row" style="margin-bottom:16px">${allowAllSwitch()}</div>` : ''}
   <section class="stack">${r.games.map((g, gi) => gameCard(g, ci, gi)).join('')}</section>
-  ${r.byes.length ? `<section><div class="sec-h"><span class="caps">Sitting out</span></div><div class="chips">${r.byes.map(p => `<span class="chip">${nm(p)}</span>`).join('')}</div></section>` : ''}
+  ${r.byes.length ? `<section><div class="sec-h"><span class="caps">Sitting out</span></div><div class="chips">${r.byes.map(p => `<span class="chip sit">${nm(p)}</span>`).join('')}</div></section>` : ''}
   ${upcoming ? `<section><div class="sec-h"><span class="caps">Coming up</span><span class="xs muted">Changes if someone joins or leaves</span></div><div class="stack">${upcoming}</div></section>` : ''}
   ${done ? `<section><div class="sec-h"><span class="caps">Finished</span><span class="xs muted">Tap a game to fix its score</span></div><div class="stack">${done}</div></section>` : ''}
   ${isOrganizer() ? '<section><button class="btn soft" data-act="end">End day / reset game</button></section>' : ''}`;
@@ -624,13 +650,13 @@ const loading = () => `<div class="empty"><div class="lg b">Loading game…</div
 function gameBar() {
   const others = todaysGames().filter(g => g.id !== gameId).length;
   return `<div class="gamebar">
-    <button class="chip ghost" data-act="lobby"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>All games${others ? ` · ${others + 1}` : ''}</button>
+    <button class="chip ghost" data-act="lobby"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>Home${others ? ` · ${others + 1} games` : ''}</button>
     <button class="chip ghost" data-act="share"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>Share link</button>
   </div>`;
 }
 
 function viewStandings() {
-  if (!S) return gameId ? loading() : viewLobby();
+  if (!S) return gameId ? loading() : viewHome();
   const { rows, streak, scorer, biggest, played, badges } = computeStats(S);
   const iconsFor = id => badges.filter(b => b.who.includes(id)).map(b => `<span class="bdg-ic" title="${esc(b.name)}">${b.icon}</span>`).join('');
   if (!played.length) return `
@@ -687,23 +713,36 @@ function podiumSpot(r, place) {
     </div>`;
 }
 
+// Name, place, courts and win-by for a game being set up (both with and without a group).
+function nameField(base) {
+  return `<section>
+    <label class="caps" for="game-name">Name this game</label>
+    <div class="field"><input id="game-name" data-draft-name value="${esc(draft.name)}" maxlength="${COURT_MAX}" placeholder="${esc(defaultGameName(base))}" autocomplete="off" autocapitalize="words" enterkeyhint="done"></div>
+    <p class="xs muted" style="margin:8px 4px 0">Leave it blank to use “${esc(defaultGameName(base))}”. Everyone sees this name on the home screen.</p>
+  </section>`;
+}
+function winBySeg(cur, attr = 'win-by') {
+  return `<div class="seg">${[2, 1].map(w => `<button data-${attr}="${w}" class="${cur === w ? 'on' : ''}">Win by ${w}</button>`).join('')}</div>`;
+}
+
 function viewSetup() {
   const n = draft.names.length;
   return `
-  <div class="hero"><div><div class="caps">New game day</div><div class="xl b" style="margin-top:8px">Set up</div></div></div>
+  <div class="topbar"><button class="back" data-act="back">‹ Back</button></div>
+  <div class="hero tight"><div><div class="caps">One-off game</div><div class="xl b" style="margin-top:8px">Game settings</div></div></div>
+  ${nameField(draft.location)}
   <section>
-    <label class="caps">Place · optional</label>
+    <label class="caps">Place</label>
     ${placeSelect(draft.location, 'draft')}
-    <p class="xs muted" style="margin:8px 4px 0">${courts.length ? 'Your places are kept in settings (tap your name at the top).' : 'Add the places you play at once, then pick them from this list next time.'}</p>
+    ${homeHint(draft.location)}
   </section>
   <section>
     <label class="caps">Courts</label>
     <div class="seg">${[1, 2, 3, 4].map(c => `<button data-courts="${c}" class="${draft.courts === c ? 'on' : ''}" aria-label="${c} court${c > 1 ? 's' : ''}">${c}</button>`).join('')}</div>
   </section>
   <section>
-    <label class="caps" for="game-name">Game name</label>
-    <div class="field"><input id="game-name" data-draft-name value="${esc(draft.name)}" maxlength="${COURT_MAX}" placeholder="${esc(defaultGameName(draft.location))}" autocomplete="off" autocapitalize="words" enterkeyhint="done"></div>
-    <p class="xs muted" style="margin:8px 4px 0">Leave it blank to use the name shown. It tells your game apart when there's more than one at the same place.</p>
+    <label class="caps">Games to 11</label>
+    ${winBySeg(draft.winBy)}
   </section>
   <section>
     <div class="sec-h"><label class="caps" for="add-name" style="margin:0">Players · ${n}</label>
@@ -713,8 +752,14 @@ function viewSetup() {
     ${n ? `<div class="card" style="margin-top:12px"><ul class="plist">${draft.names.map((p, i) => `<li><span class="num">${i + 1}</span><span class="nm">${esc(p)}</span><button class="x" data-del="${i}" aria-label="Remove ${esc(p)}">✕</button></li>`).join('')}</ul></div>`
       : '<p class="xs muted" style="margin:8px 4px 0">Type everyone who\'s playing today. Names stay with this game only and aren\'t saved for next time.</p>'}
   </section>
-  <section><div class="note">Rounds keep coming, with everyone rotating in fairly, until you end the day. Games go to 11, win by 2.</div></section>
-  <section><button class="btn" data-act="start" ${n < 4 ? 'disabled' : ''}>Start game</button></section>`;
+  <div class="startbar"><div class="wrap">
+    <button class="btn" data-act="start" ${n < 4 ? 'disabled' : ''}>${n < 4 ? `Add at least 4 players${n ? ` (${n} so far)` : ''}` : `Start with ${n} players`}</button>
+  </div></div>`;
+}
+// Under a place dropdown: offer to make the picked place home, when it isn't already.
+function homeHint(cur) {
+  if (!cur || courtIndex(cur) === -1 || sameName(cur, homePlace())) return '';
+  return `<button class="linkbtn home-link" data-home-court="${courtIndex(cur)}">${HOUSE} Make ${esc(cur)} my home court</button>`;
 }
 
 // A dropdown of this phone's saved places (kept in settings), plus "no place" and "add a new one".
@@ -723,7 +768,7 @@ function placeSelect(cur, kind) {
   const known = !cur || courtIndex(cur) !== -1;
   return `<div class="field"><select class="place-sel" data-place-pick="${kind}" aria-label="Place">
     <option value=""${cur ? '' : ' selected'}>${kind === 'group' ? 'No usual place' : 'No place'}</option>
-    ${courts.map(c => `<option value="${esc(c)}"${sameName(c, cur) ? ' selected' : ''}>${esc(c)}</option>`).join('')}
+    ${courts.map(c => `<option value="${esc(c)}"${sameName(c, cur) ? ' selected' : ''}>${esc(c)}${sameName(c, homePlace()) ? ' (home court)' : ''}</option>`).join('')}
     ${known ? '' : `<option value="${esc(cur)}" selected>${esc(cur)}</option>`}
     <option value="${NEW_PLACE}">+ Add a new place…</option>
   </select></div>`;
@@ -733,7 +778,11 @@ function addPlace(raw) {
   const n = cleanCourt(raw);
   if (!n) return '';
   const i = courtIndex(n);
-  if (i === -1) { courts.push(n); saveCourts(); return n; }
+  if (i === -1) {
+    courts.push(n); saveCourts();
+    if (!homePlace()) { homeCourt = n; saveHome(); }
+    return n;
+  }
   return courts[i];
 }
 function setPlace(kind, name) {
@@ -748,6 +797,7 @@ function renameCourt(i, raw) {
   const j = courtIndex(n);
   if (j !== -1 && j !== i) { toast(`${courts[j]} is already on the list`); renderPlaces(); return; }
   courts[i] = n; saveCourts();
+  if (sameName(homeCourt, old)) { homeCourt = n; saveHome(); }
   if (draft.location === old) draft.location = n;
   let touched = false;
   for (const g of groups) if (sameName(g.place, old)) { g.place = n; touched = true; }
@@ -757,7 +807,7 @@ function renameCourt(i, raw) {
 }
 
 function viewPlayers() {
-  if (!S) return gameId ? loading() : viewSetup();
+  if (!S) return gameId ? loading() : viewHome();
   const st = computeStats(S);
   const byId = Object.fromEntries(st.rows.map(r => [r.id, r]));
   const ids = Object.entries(S.players).sort((a, b) => a[1].order - b[1].order).map(([id]) => id);
@@ -783,7 +833,15 @@ function viewPlayers() {
     }).join('')}</ul></div>
     ${org ? '<p class="xs muted" style="margin:8px 4px 0">Tap “Here” when someone leaves early. Their upcoming games get re-planned.</p>' : ''}
   </section>
+  ${!isOrganizer() ? '' : `<section>
+    <label class="caps" for="game-rename">Game name</label>
+    <div class="field"><input id="game-rename" data-game-rename value="${esc(gameTitle(S))}" maxlength="${COURT_MAX}" autocomplete="off" autocapitalize="words" enterkeyhint="done"></div>
+  </section>`}
   ${!org ? '' : `<section>
+    <label class="caps">Games to 11</label>
+    ${winBySeg(winByOf(S), 'live-win-by')}
+  </section>
+  <section>
     <label class="caps">Courts</label>
     <div class="seg">${[1, 2, 3, 4].map(c => `<button data-live-courts="${c}" class="${S.courts === c ? 'on' : ''}" aria-label="${c} court${c > 1 ? 's' : ''}">${c}</button>`).join('')}</div>
   </section>
@@ -968,11 +1026,11 @@ function renderSheet() {
     sh.innerHTML = `<div class="wrap"><div class="grab"></div>
       <div class="sheet-h"><div><div class="caps">This phone</div><div class="lg b" style="margin-top:4px">You &amp; your settings</div></div><button class="x" data-act="close" aria-label="Close">✕</button></div>
       <section class="set">
-        <div class="set-h"><span class="b">Your name</span><span class="xs muted">Highlights your games${push.supported() ? ' and picks your alerts' : ''}</span></div>
+        <div class="set-h"><span class="b">Your name</span><span class="xs muted">Highlights your games${push.enabled() && push.supported() ? ' and picks your alerts' : ''}</span></div>
         ${names.length ? `<div class="chips">${names.map(n => `<button class="chip ${me && sameName(n, me) ? 'sel' : 'ghost'}" data-me="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}
         <form class="field" data-form="me" style="margin-top:12px"><input name="n" placeholder="${names.length ? 'Or type your name' : 'Your name'}" value="${esc(me)}" autocomplete="off" autocapitalize="words"><button class="btn green" type="submit">Save</button></form>
       </section>
-      <section class="set" id="alerts">${alertsBlock()}</section>
+      ${push.enabled() ? `<section class="set" id="alerts">${alertsBlock()}</section>` : ''}
       <section class="set" id="places">${placesBlock()}</section>
       <section class="set">
         <div class="set-h"><span class="b">Appearance</span></div>
@@ -986,11 +1044,17 @@ function renderSheet() {
 function placesBlock() {
   const list = courts.length ? `<div class="card roster"><ul class="plist">${courts.map((c, i) => `<li>
       <input class="court-name" data-court-rename="${i}" value="${esc(c)}" maxlength="${COURT_MAX}" aria-label="Rename ${esc(c)}" autocomplete="off" autocapitalize="words" enterkeyhint="done">
+      ${homeChip(c, i)}
       <button class="x danger" data-court-del="${i}" aria-label="Remove ${esc(c)}">✕</button></li>`).join('')}</ul></div>` : '';
-  return `<div class="set-h"><span class="b">My places</span><span class="xs muted">${courts.length ? 'Tap a name to rename it' : 'Where you play'}</span></div>
+  return `<div class="set-h"><span class="b">My places</span><span class="xs muted">${courts.length ? 'Tap a name to rename it, the house for home' : 'Where you play'}</span></div>
     ${list}
     <form class="field" data-form="court-add"${courts.length ? ' style="margin-top:12px"' : ''}><input id="add-court" name="c" maxlength="${COURT_MAX}" placeholder="${courts.length ? 'Add another place' : 'Add a place you play at'}" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button class="btn green" type="submit">Add</button></form>
-    <p class="xs muted" style="margin:8px 4px 0">You pick from these when you set up a game or a group. Saved on this phone only.</p>`;
+    <p class="xs muted" style="margin:8px 4px 0">${courts.length ? 'Your <b>home court</b> fills in on its own when you start a game or make a group. ' : ''}You can pick another place from the list when you set up a game. Saved on this phone only.</p>`;
+}
+const HOUSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7M5 10v10h5v-6h4v6h5V10"/></svg>';
+function homeChip(c, i) {
+  const on = sameName(c, homePlace());
+  return `<button class="home-chip ${on ? 'on' : ''}" data-home-court="${i}" aria-pressed="${on}" aria-label="${on ? `${esc(c)} is your home court` : `Make ${esc(c)} your home court`}">${HOUSE}${on ? 'Home' : ''}</button>`;
 }
 function renderPlaces() { const el = sheetState?.type === 'me' && $('#places'); if (el) el.innerHTML = placesBlock(); }
 
@@ -1010,7 +1074,9 @@ function renderBell() {
   b.setAttribute('aria-pressed', String(alertStatus === 'muted'));
 }
 async function refreshAlerts() {
-  try { alertStatus = await push.status(); } catch { alertStatus = 'unsupported'; }
+  // Alerts switched off for everyone (config.js): no bell and no alerts in settings.
+  if (!push.enabled()) alertStatus = 'unsupported';
+  else try { alertStatus = await push.status(); } catch { alertStatus = 'unsupported'; }
   renderBell();
   if (sheetState?.type === 'me') { const el = $('#alerts'); if (el) el.innerHTML = alertsBlock(); }
 }
@@ -1083,7 +1149,7 @@ function startGame() {
   if (!isLocal() && !store.uid) { toast('Could not sign in. Check your connection and try again.'); return; }
   const grp = draft.groupId && findGroup(draft.groupId);
   const title = cleanCourt(draft.name) || defaultGameName(grp ? grp.name : draft.location);
-  const s = { day: today(), location: draft.location, courts: draft.courts, name: title, players, rounds: [], createdAt: Date.now(),
+  const s = { day: today(), location: draft.location, courts: draft.courts, name: title, players, rounds: [], createdAt: Date.now(), winBy: draft.winBy === 1 ? 1 : 2,
     ...(grp ? { group: grp.id } : {}), ...(me ? { host: me } : {}), ...(isLocal() ? {} : { owner: store.uid }) };
   replan(s, { includeCurrent: true });
   document.activeElement?.blur();
@@ -1092,8 +1158,10 @@ function startGame() {
     .then(() => {
       if (grp) {
         for (const n of names) { const p = inGroup(grp, n); if (p) p.last = s.day; }
-        grp.place = draft.location; grp.courts = draft.courts; saveGroups();
+        grp.place = draft.location; grp.courts = draft.courts; grp.winBy = s.winBy; saveGroups();
       }
+      // Everyone in the game can enter scores from the start; the organizer can switch it off.
+      if (!isLocal()) store.put(`access/${id}/allowAll`, true).catch(() => {});
       draft.names = []; draft.name = ''; draft.groupId = null; addHint = null; screen = null; hereFilter = '';
       openGame(id); tab = 'live'; render(true); window.scrollTo(0, 0); toast('Game on!'); push.nudge(id);
     })
@@ -1136,6 +1204,7 @@ document.addEventListener('click', e => {
     const [c] = courts.splice(+d.courtDel, 1);
     if (c == null) return;
     saveCourts();
+    if (sameName(homeCourt, c)) { homeCourt = courts[0] || ''; saveHome(); }
     // A removed place is gone everywhere on this phone, groups included.
     if (sameName(draft.location, c)) draft.location = '';
     let touched = false;
@@ -1145,7 +1214,16 @@ document.addEventListener('click', e => {
     toast(`${c} removed`);
     return render(true);
   }
+  if (d.homeCourt != null) {
+    const c = courts[+d.homeCourt];
+    if (c == null) return;
+    homeCourt = c; saveHome();
+    renderPlaces(); render();
+    return toast(`${c} is your home court`);
+  }
   if (d.courts) { draft.courts = +d.courts; return render(); }
+  if (d.winBy) { draft.winBy = +d.winBy === 1 ? 1 : 2; return render(true); }
+  if (d.gwinBy) { const g = findGroup(screen?.gid); if (g) { g.winBy = +d.gwinBy === 1 ? 1 : 2; saveGroups(); } return render(true); }
   if (d.del) { draft.names.splice(+d.del, 1); addHint = null; return render(); }
   if (t.id === 'me-chip') return openSheet({ type: 'me' });
   if (d.me) { setMe(d.me); push.refresh(store, me, gameId); claimSelf(); renderSheet(); render(true); return; }
@@ -1180,13 +1258,14 @@ document.addEventListener('click', e => {
     return mutate(s => { if (!s) return; s.players[id].active = !s.players[id].active; return replan(s, { includeCurrent: !anyScore(s.rounds) }); },
       S.players[id].active ? `${S.players[id].name} is out. Rounds re-planned.` : `${S.players[id].name} is back in.`);
   }
+  if (d.liveWinBy) { const w = +d.liveWinBy === 1 ? 1 : 2; return mutate(s => { if (!s) return; s.winBy = w; return s; }, `Games are now win by ${w}`); }
   if (d.liveCourts) return mutate(s => { if (!s) return; s.courts = +d.liveCourts; return replan(s, { includeCurrent: !anyScore(s.rounds) }); }, 'Courts updated');
 
   switch (d.act) {
     case 'close': return closeSheet();
     case 'back': return goBack();
     case 'group-new': {
-      const g = cleanGroup({ id: newGroupId(), name: '', place: '', courts: 2, players: [] });
+      const g = cleanGroup({ id: newGroupId(), name: '', place: homePlace(), courts: 2, players: [] });
       groups.push(g); saveGroups();
       screen = { kind: 'group', gid: g.id, isNew: true }; groupHint = null;
       window.scrollTo(0, 0); render(true);
@@ -1244,9 +1323,9 @@ document.addEventListener('click', e => {
       openGame(null);
       return clearGame(id).then(() => toast('Game ended. See you next time!')).catch(() => toast('Could not save. Check your connection.'));
     }
-    case 'lobby': openGame(null); tab = 'live'; window.scrollTo(0, 0); return render(true);
-    case 'new-game': openGame(null); tab = 'players'; screen = null; draft.groupId = null; draft.name = ''; draft.names = [];
-      draft.location = ''; placeOpen = false; window.scrollTo(0, 0); return render(true);
+    case 'lobby': screen = null; tab = 'home'; window.scrollTo(0, 0); return render(true);
+    case 'new-game': screen = { kind: 'setup' }; draft.groupId = null; draft.name = ''; draft.names = []; addHint = null;
+      draft.location = homePlace(); draft.winBy = 2; placeOpen = false; window.scrollTo(0, 0); return render(true);
     case 'share': return shareGame();
     case 'save-score': return saveScore();
     case 'clear-score': {
@@ -1265,10 +1344,12 @@ function openHere(gid) {
   screen = { kind: 'here', gid };
   draft.groupId = gid; draft.names = []; draft.courts = g.courts; hereFilter = '';
   // Only a place still on this phone's list is used; one removed in settings stays removed.
+  // A group with no usual place uses the home court.
   const pi = g.place ? courtIndex(g.place) : -1;
-  draft.location = pi === -1 ? '' : courts[pi];
+  draft.location = pi === -1 ? homePlace() : courts[pi];
+  draft.winBy = g.winBy === 1 ? 1 : 2;
   placeOpen = false;
-  draft.name = defaultGameName(g.name);
+  draft.name = '';
   window.scrollTo(0, 0);
   render(true);
 }
@@ -1285,8 +1366,8 @@ function goBack() {
     tidyGroup(g);
     if (screen.from === 'here' && findGroup(screen.gid)) { screen = { kind: 'here', gid: screen.gid }; return render(true); }
   }
-  if (screen?.kind === 'here') { draft.names = []; draft.groupId = null; draft.name = ''; }
-  screen = null; tab = 'live'; groupHint = null;
+  if (screen?.kind === 'here' || screen?.kind === 'setup') { draft.names = []; draft.groupId = null; draft.name = ''; addHint = null; }
+  screen = null; tab = 'home'; groupHint = null;
   window.scrollTo(0, 0);
   render(true);
 }
@@ -1325,7 +1406,7 @@ function importGroup(g) {
   if (g.place && courtIndex(g.place) === -1) { courts.push(g.place); saveCourts(); }
   saveGroups();
   closeSheet();
-  screen = null; tab = 'live';
+  screen = null; tab = 'home';
   render(true);
   toast(have ? `${have.name} updated` : `${g.name} added. Tap it to start a game`);
 }
@@ -1398,12 +1479,17 @@ document.addEventListener('change', e => {
     setPlace(kind, v);
     return render(true);
   }
+  if (e.target.dataset?.gameRename !== undefined) {
+    const n = cleanCourt(e.target.value);
+    if (!n || !S || n === S.name) { e.target.value = gameTitle(S); return; }
+    return mutate(s => { if (!s) return; s.name = n; return s; }, 'Game renamed');
+  }
   const i = e.target.dataset?.courtRename;
   if (i != null) renameCourt(+i, e.target.value);
 });
 document.addEventListener('keydown', e => {
   const ds = e.target.dataset || {};
-  if (e.key === 'Enter' && (ds.courtRename != null || ds.draftName !== undefined || ds.groupName !== undefined || ds.filter !== undefined)) e.target.blur();
+  if (e.key === 'Enter' && (ds.courtRename != null || ds.gameRename !== undefined || ds.draftName !== undefined || ds.groupName !== undefined || ds.filter !== undefined)) e.target.blur();
 });
 
 document.addEventListener('submit', e => {
@@ -1538,7 +1624,7 @@ function openGame(id) {
       if (s && mayClear(s)) store.transact(`games/${watching}`, cur => (cur && cur.day !== today() ? null : undefined)).catch(() => {});
       toast(seen ? 'That game has ended' : 'That game isn\'t running anymore');
       openGame(null);
-      if (tab === 'standings') tab = 'live';
+      tab = 'home';
       return render(true);
     }
     seen = true;
@@ -1569,7 +1655,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
   try { localStorage.removeItem('dinkduck.roster'); localStorage.removeItem('dinkduck.groups'); } catch {} // old saved-names list (this device only mode)
   const sync = $('#sync');
   store.onConnection(on => { sync.className = 'dot ' + (store.mode === 'local' ? '' : on ? 'on' : 'off'); sync.title = store.mode === 'local' ? 'This device only' : on ? 'Live' : 'Offline'; });
-  store.watch('games', v => { games = v || {}; cleanupOldGames(); if (!S || tab === 'live') render(); });
+  store.watch('games', v => { games = v || {}; cleanupOldGames(); if (!S || tab === 'live' || tab === 'home') render(); });
   // A ?game= link wins; otherwise reopen the game this phone followed earlier today.
   const params = new URL(location.href).searchParams;
   const fromUrl = params.get('game');
@@ -1579,6 +1665,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
   try { last = JSON.parse(localStorage.getItem(GAME_KEY) || 'null'); } catch {}
   const start = fromUrl && /^[\w-]{4,40}$/.test(fromUrl) ? fromUrl : last && last.day === today() ? last.id : null;
   openGame(groupFromUrl ? null : start);
+  if (gameId) tab = 'live';
   render();
   if (groupFromUrl) openSheet({ type: 'import', group: groupFromUrl });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

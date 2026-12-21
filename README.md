@@ -2,9 +2,12 @@
 
 Popcorn-style pickleball round robin for the crew. Dedicated to Greg, the only guy who can lose a point to the net.
 
+- Home screen: the logo, then "Start a game" (tap a group, or a one-off game) and today's live games in a
+  compact list, all without scrolling. The Home tab at the bottom always comes back here; Courts is the live round
 - My places: each phone keeps its own list of places it plays at (add, rename, remove in settings,
-  under your name at the top), so a crew in another city never sees ours. Setting up a game or a group,
-  you pick the place from a dropdown (or "No place"; a place is optional)
+  the gear button with your name), so a crew in another city never sees ours. Tap the house next to a place to
+  make it your **home court**: it fills in on its own for a new game or group, and you pick another place from
+  the dropdown when you play somewhere else
 - Several games at once: the home screen lists every game running today (location, players, round);
   tap one to follow it or start your own. A `?game=<id>` link (Share link button) jumps straight in
 - Live rounds, upcoming matchups, sit-outs and scores on everyone's phone
@@ -20,13 +23,18 @@ Popcorn-style pickleball round robin for the crew. Dedicated to Greg, the only g
   "Add a group someone sent you", e.g. into the home screen app on iPhone). Groups never go to the database.
 - Game names: each game has a name (the group's, with the organizer's name added if that's taken today), so
   several games at the same place are easy to tell apart. Today's games are listed under their place
-- Games to 11, win by 2
+- Games to 11, win by 2 by default. Setting up a game (or a group) you can switch it to win by 1; the organizer
+  can change it during the game on the Players tab
+- Every game has a name: you type it when setting up (with or without a group), and the organizer can rename it
+  on the Players tab
 - Standings for the day: record, win %, point diff, top performer, hot streak, biggest win
 - Fun badges on the standings (Undefeated, Comeback Kid, Giant Slayer, Overtime Hero, ...)
 - No saved player list: the organizer types who's playing for each game. Names stay with that game until it ends or
   clears at midnight, and nothing is kept for next time. Two players can't share a name in one game; the app asks
   for a last initial instead ("Mike B")
-- Round alerts: "You're up on Court 2 with X vs. Y and Z" or "You're sitting this round", with a bell to mute
+- Round alerts: "You're up on Court 2 with X vs. Y and Z" or "You're sitting this round", with a bell to mute.
+  **Switched off for now** (`enabled: false` in `PUSH_CONFIG`, `config.js`): no bell, nothing in settings and
+  nothing sent. Phones that signed up stay signed up, so setting it back to `true` brings alerts back as they were
 - Dark mode (Auto / Light / Dark, per phone). Auto follows the phone if it switches light/dark on its own, otherwise it goes dark from sunset to sunrise (worked out from the time zone, no location prompt)
 - Games clear at midnight Arizona time
 - Installable to the home screen (iPhone: Share > Add to Home Screen; Android: menu > Install app)
@@ -59,7 +67,8 @@ has a name picked (the name button at the top right, the same one used for alert
 
 - **Organizer:** the phone that started the game. It can do everything, and it's the only one that can
   end or restart the game.
-- **Letting players edit:** on the organizer's game page or Players tab, turn on **Let everyone in this game edit**, or on the Players tab tap **Can edit** next to the players who run
+- **Letting players edit:** a new game starts with **Let everyone in this game edit** on. The organizer can turn it
+  off on the game page or Players tab, and then tap **Can edit** next to the players who run
   things. Those players can enter and fix scores on any
   court and change the lineup (late arrivals, who left, courts, reshuffles) from their own phone.
 - **Everyone else** (not let in, or not in the game) can watch but not change anything.

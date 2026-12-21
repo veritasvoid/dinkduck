@@ -14,6 +14,8 @@
   --green: #2f7d4f;      /* online dot, plus numbers, positive notes */
   --green-dk: #256640;
   --mustard: #f0c95a;    /* first place and "you" highlight */
+  --crown: #c98d00;      /* the winner's crown: deeper gold so it shows on the light ground */
+  --crown-edge: #6b4a00;
   --tan: #5d6b78;        /* slate: team B and second place */
   --tan-dk: #4a5662;
   --line: rgba(21, 23, 26, 0.09);
@@ -46,6 +48,8 @@
   --green: #5fbf86;
   --green-dk: #7fd3a1;
   --mustard: #e9c75f;
+  --crown: #f0c95a;
+  --crown-edge: #8a6a12;
   --tan: #8d9bab;
   --tan-dk: #a9b5c2;
   --line: rgba(255, 255, 255, 0.07);
@@ -97,8 +101,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--acc); outli
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--tan); flex: none; }
 .dot.on { background: var(--green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 22%, transparent); }
 .dot.off { background: var(--acc); }
-.top .spacer { display: none; }
-.top .bell { margin-left: auto; }
+.top .spacer { flex: 1; }
 .dedication { margin: 0 auto; padding-top: 6px; padding-bottom: 8px; min-height: 0 !important; display: block !important; font-size: 13px; font-style: italic; color: var(--muted); }
 
 main { padding: 16px 0 calc(120px + var(--safe-b)); }
@@ -277,7 +280,7 @@ nav.tabs {
   background: linear-gradient(to bottom, color-mix(in srgb, var(--paper) 0%, transparent), var(--paper) 22%);
   padding: 14px 0 calc(12px + var(--safe-b));
 }
-nav.tabs .wrap { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 6px; border-radius: 34px; background: var(--paper); box-shadow: var(--press); max-width: 440px; margin: 0 auto; width: calc(100% - 32px); }
+nav.tabs .wrap { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 6px; border-radius: 34px; background: var(--paper); box-shadow: var(--press); max-width: 440px; margin: 0 auto; width: calc(100% - 32px); }
 nav.tabs button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 56px; border-radius: 28px; font-size: 13px; font-weight: 700; color: var(--muted); }
 nav.tabs button svg { width: 22px; height: 22px; }
 nav.tabs button.on { color: var(--ink); background: var(--paper); box-shadow: var(--raise-sm); }
@@ -324,7 +327,7 @@ nav.tabs button.on svg { color: var(--acc); }
 @media (prefers-reduced-motion: reduce) { .pop, .live i { animation: none; } }
 
 .me-name { color: var(--red); }
-#me-chip { max-width: 140px; flex: none; padding: 0 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 44px; font-size: 14px; }
+#me-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 150px; flex: none; padding: 0 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 44px; font-size: 14px; }
 #me-chip.sel { color: var(--ink); box-shadow: var(--raise-sm); }
 
 /* Podium */
@@ -335,7 +338,7 @@ nav.tabs button.on svg { color: var(--acc); }
 .avatar { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 16px; background: var(--paper); box-shadow: var(--raise-sm), inset 0 0 0 3px var(--tan); }
 .p1 .avatar { width: 72px; height: 72px; font-size: 24px; box-shadow: var(--raise-sm), inset 0 0 0 3px var(--mustard); }
 .p3 .avatar { box-shadow: var(--raise-sm), inset 0 0 0 3px var(--acc); }
-.crown-ic { width: 32px; height: 32px; color: var(--mustard); margin-bottom: -4px; }
+.crown-ic { width: 36px; height: 36px; color: var(--crown); margin-bottom: -4px; stroke: var(--crown-edge); stroke-width: 1.4; stroke-linejoin: round; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.25)); }
 .step { width: 100%; border-radius: 18px 18px 6px 6px; display: grid; place-items: start center; padding-top: 12px; color: #15171a; font-weight: 800; font-size: 40px; line-height: 1; box-shadow: var(--raise-sm); }
 .p1 .step { height: 128px; background: var(--mustard); }
 .p2 .step { height: 96px; background: var(--tan); color: #fff; }
@@ -467,3 +470,53 @@ body.focus main { padding-bottom: calc(170px + var(--safe-b)); }
   .brand { font-size: 20px; }
   #me-chip { padding: 0 12px; font-size: 13px; }
 }
+
+/* ---------- Home (hero) ---------- */
+/* The home screen carries its own logo and settings button, so the header steps aside there. */
+body.home header.top { display: none; }
+body.home main { padding-top: calc(8px + var(--safe-t)); }
+body.nogame nav.tabs { display: none; }
+body.nogame main { padding-bottom: calc(40px + var(--safe-b)); }
+.home-top { display: flex; justify-content: flex-end; margin: 4px 0 -8px; }
+.set-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; max-width: 180px; color: var(--ink); }
+.set-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-chip svg { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--acc); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.home-hero { text-align: center; padding: 0 8px 4px; }
+.home-hero .dish { width: 156px; height: 156px; margin: 0 auto 18px; display: block; padding: 10px; border-radius: 50%; background: var(--paper); box-shadow: 12px 12px 28px var(--lo), -12px -12px 28px var(--hi); }
+.brand.big { font-size: 34px; }
+.home-hero .dedication { margin: 10px auto 0; max-width: 320px; font-size: 14px; line-height: 1.4; font-style: italic; color: var(--muted); }
+.where.center { justify-content: center; margin-top: 12px; font-size: 15px; }
+.home-start { margin-top: 24px; }
+.rows { overflow: hidden; padding: 4px 0; }
+.row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 68px; padding: 10px 16px 10px 20px; text-align: left; }
+.row + .row { border-top: 1px solid var(--line); }
+.row:active { box-shadow: var(--press-sm); }
+.row .t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.row .t .b { font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .t .xs { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .live i { display: block; }
+.row .pill { flex: none; }
+.go.sm { width: 40px; height: 40px; }
+.go.sm svg { width: 20px; height: 20px; }
+.chev { width: 40px; height: 40px; flex: none; display: grid; place-items: center; }
+.chev svg { width: 20px; height: 20px; fill: none; stroke: var(--muted); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.duo { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 18px; }
+.btn.sm { min-height: 48px; font-size: 15px; padding: 0 10px; }
+
+/* Home court: a house button next to each place in settings */
+.home-chip { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; min-width: 40px; justify-content: center; padding: 0 10px; border-radius: 999px; font-size: 13px; font-weight: 700; color: var(--muted); box-shadow: var(--raise-sm); }
+.home-chip svg, .home-link svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.home-chip.on { color: var(--red); box-shadow: var(--press-sm); }
+.home-link { display: inline-flex; align-items: center; gap: 6px; margin: 8px 0 0 -6px; padding: 0 6px; font-size: 14px; }
+
+/* Sitting out: a warm tint so the names stand out from the court cards */
+.chip.sit { background: color-mix(in srgb, var(--mustard) 38%, var(--paper)); color: var(--ink); }
+[data-theme="dark"] .chip.sit { background: color-mix(in srgb, var(--mustard) 22%, var(--paper)); }
+
+/* Finished games: a soft green wash and a Final tag, so they read as done at a glance */
+.card.game.done { background: color-mix(in srgb, var(--green) 9%, var(--card)); }
+.round.past { background: color-mix(in srgb, var(--green) 7%, var(--card)); }
+.pill.final { color: var(--green-dk); background: color-mix(in srgb, var(--green) 12%, var(--paper)); }
+#me-chip svg { width: 16px; height: 16px; flex: none; fill: none; stroke: var(--acc); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#me-chip span { overflow: hidden; text-overflow: ellipsis; }
+.sum-sub { display: block; font-weight: 600; margin-top: 2px; }

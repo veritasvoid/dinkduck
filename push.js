@@ -1,7 +1,7 @@
 // Push alerts on this phone: subscribe, mute, and nudge the Worker when a round may have started.
 // Subscriptions are stored in Firebase under dinkduck/push/subs/<key> (write-only for the app;
 // only the Worker, signed in with a service account, can read them).
-import { PUSH_CONFIG } from './config.js?v=10';
+import { PUSH_CONFIG } from './config.js?v=11';
 
 const MUTE_KEY = 'dinkduck.muted';
 const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -11,6 +11,8 @@ export const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.pl
 export const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 export const supported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 export const workerReady = () => !!PUSH_CONFIG.workerUrl;
+// Alerts can be switched off for everyone in config.js without removing anything.
+export const enabled = () => PUSH_CONFIG.enabled !== false;
 
 export function isMuted() { try { return localStorage.getItem(MUTE_KEY) === '1'; } catch { return false; } }
 
@@ -91,6 +93,7 @@ export async function refresh(store, name, game) {
 // Ask the Worker for a test alert. With a delay the Worker waits before sending, so the phone can be
 // locked first (a locked phone can't run a timer of its own). Returns { ok, delayed }.
 export async function sendTest(delay = 0) {
+  if (!enabled()) return { ok: false, delayed: false };
   const sub = await currentSub();
   if (!sub || !workerReady()) return { ok: false };
   const res = await fetch(PUSH_CONFIG.workerUrl.replace(/\/$/, '') + '/test', {
@@ -104,7 +107,7 @@ export async function sendTest(delay = 0) {
 // alerts players whose court or sit-out changed, so extra nudges are harmless.
 let timer;
 export function nudge(game) {
-  if (!workerReady() || !game) return;
+  if (!enabled() || !workerReady() || !game) return;
   clearTimeout(timer);
   timer = setTimeout(() => {
     fetch(PUSH_CONFIG.workerUrl.replace(/\/$/, '') + '/notify', {
