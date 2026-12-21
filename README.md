@@ -14,7 +14,7 @@ Popcorn-style pickleball round robin for the crew. Dedicated to Greg, the only g
 - Fun badges on the standings (Undefeated, Comeback Kid, Giant Slayer, Overtime Hero, ...)
 - Saved regulars: everyone who has played is remembered (never cleared); on game day tick who showed up
 - Round alerts: "You're up on Court 2 with X vs. Y and Z" or "You're sitting this round", with a bell to mute
-- Dark mode (Auto / Light / Dark, per phone)
+- Dark mode (Auto / Light / Dark, per phone). Auto follows the phone if it switches light/dark on its own, otherwise it goes dark from sunset to sunrise (worked out from the time zone, no location prompt)
 - Games clear at midnight Arizona time; the regulars list stays
 - Installable to the home screen (iPhone: Share > Add to Home Screen; Android: menu > Install app)
 
