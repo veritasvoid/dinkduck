@@ -504,14 +504,93 @@ function liveRow(g) {
   </button>`;
 }
 
-// Home: the logo, one Start a game button, then any games running today.
+// Greg fact of the day: one a day, the same on every phone (picked by the date).
+const GREG_FACTS = [
+  'Greg once lost a rally to the net post. The net post has since retired undefeated.',
+  'Greg doesn\'t hit the net. The net just has a crush on Greg\'s serves.',
+  'Greg\'s third-shot drop is famous. Mostly for where it drops.',
+  'The kitchen line is two inches wide. Greg has found every one of those inches.',
+  'Greg calls it a "lob." The neighbors call it a delivery.',
+  'Greg has never been pickled. He has, however, been brined, marinated and lightly salted.',
+  'Scientists still can\'t explain how Greg\'s paddle misses a ball that big.',
+  'Greg\'s favorite shot is the one the other team just hit.',
+  'Greg\'s warm-up is legendary. So is the cool-down that follows right after.',
+  'The ball has asked to be traded to the other side of Greg\'s court.',
+  'Greg says the sun was in his eyes. It was an indoor court.',
+  'Greg has the fastest hands on the court. Unfortunately they are not holding the paddle.',
+  'When Greg says "mine," his partner knows to get ready.',
+  'Greg\'s serve has two speeds: slow, and into the net.',
+  'Greg has invented eleven new ways to say "out." Three of the balls were in.',
+  'The fence at Barney Farms has a Greg-shaped dent. It\'s a memorial.',
+  'Greg once returned a serve so well it surprised everyone, including Greg.',
+  'Greg doesn\'t lose. He donates points to people who need them more.',
+  'Greg\'s dink is so soft it sometimes never reaches the net.',
+  'Greg practices every day. The wall still wins.',
+  'Greg has a lucky paddle. Nobody has told him the luck is for the other team.',
+  'If Greg says "that was a let," it was not a let.',
+  'Greg is the only player who can foot-fault while sitting out.',
+  'Greg\'s Erne attempt is now taught as a cautionary tale.',
+  'Greg\'s smash is a crowd favorite. The crowd is on the next court, ducking.',
+  'Greg\'s partner of the day gets a free pass to blame the wind.',
+  'Greg once called the score right on the first try. Nobody believed him.',
+  'Greg has never met a ball he couldn\'t frame.',
+  'Greg treats the kitchen like a real kitchen: he\'s always in it, and something\'s burning.',
+  'Every great player has a nemesis. Greg\'s is gravity.',
+  'Greg\'s backhand is like Bigfoot. People say they\'ve seen it. There\'s no proof.',
+  'Greg says he\'s "just warming up." It\'s round six.',
+  'Greg\'s paddle has a sweet spot. It\'s still waiting to meet the ball.',
+  'Greg is undefeated against inanimate objects that are not the net.',
+  'The net post has asked for its own spot on the leaderboard.',
+  'Greg doesn\'t chase lobs. He lets them think about what they did.',
+  'Greg\'s strategy: hit it where they are. Bold. Unconventional. Losing.',
+  'Ask Greg about his best game. Bring a snack, it\'s a long story with a sad ending.',
+  'Greg brings the energy. The points, he leaves for others.',
+  'Greg is the reason this app has a "Comeback Kid" badge. Still waiting on him to earn it.',
+];
+const gregFact = () => {
+  const [y, m, d] = today().split('-').map(Number);
+  const day = Math.floor(Date.UTC(y, m - 1, d) / 86400000);
+  return GREG_FACTS[((day % GREG_FACTS.length) + GREG_FACTS.length) % GREG_FACTS.length];
+};
+
+// Daylight today, from the same sunrise math as auto dark mode. The place is a guess from the phone's
+// time zone (Arizona is Phoenix), so no location permission is needed.
+const hm = t => new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(t);
+function daylightCard() {
+  const th = window.ddTheme;
+  if (!th?.place || !th?.sunTimes) return '';
+  const now = new Date(), [lat, lon] = th.place();
+  const s = th.sunTimes(now, lat, lon);
+  if (!s.rise || !s.set) return '';
+  if (now >= s.set) {
+    const t = th.sunTimes(new Date(now.getTime() + 86400000), lat, lon);
+    return `<section class="card day-card"><div class="day-h"><span class="b">🌙 Sun's down</span>${t.rise ? `<span class="xs muted">Sunrise ${hm(t.rise)}</span>` : ''}</div>
+      <p class="xs muted day-sub">Lights on at the courts, or bed. Greg chooses lights.</p></section>`;
+  }
+  if (now < s.rise) {
+    return `<section class="card day-card"><div class="day-h"><span class="b">🌅 Not up yet</span><span class="xs muted">Sunrise ${hm(s.rise)}</span></div>
+      <p class="xs muted day-sub">Sunset today is ${hm(s.set)}.</p></section>`;
+  }
+  const left = Math.round((s.set - now) / 60000);
+  const pct = Math.round(((now - s.rise) / (s.set - s.rise)) * 100);
+  const leftTxt = left >= 60 ? `${Math.floor(left / 60)}h ${left % 60}m` : `${left}m`;
+  return `<section class="card day-card"><div class="day-h"><span class="b">☀️ Daylight today</span><span class="xs muted"><b>${leftTxt}</b> left</span></div>
+    <div class="sunbar" role="img" aria-label="${leftTxt} of daylight left"><i style="width:${pct}%"></i></div>
+    <div class="day-h xs muted"><span>Sunrise ${hm(s.rise)}</span><span>Sunset ${hm(s.set)}</span></div></section>`;
+}
+
+// Home: the logo, one Start a game button, then any games running today, your groups as quick-start
+// chips, daylight and the Greg fact of the day.
 function viewHome() {
   const list = todaysGames().sort((a, b) => (b.id === gameId) - (a.id === gameId));
-  const recent = groups.map(g => ({ g, d: groupLast(g) })).filter(x => x.d).sort((a, b) => b.d.localeCompare(a.d))[0]?.g;
-  const lastTxt = recent ? `<p class="xs muted home-last">Last time: <b>${esc(recent.name)}</b>${recent.place ? ` at ${esc(recent.place)}` : ''}</p>` : '';
   const live = list.length ? `<section class="home-live">
     <div class="sec-h"><span class="caps live-h"><i class="dot on"></i>Live now</span></div>
     <div class="card rows">${list.map(liveRow).join('')}</div></section>` : '';
+  const quick = [...groups].sort((a, b) => groupLast(b).localeCompare(groupLast(a))).slice(0, 6);
+  const chips = quick.length ? `<section class="home-quick">
+    <div class="sec-h"><span class="caps">Quick start</span><span class="xs muted">Straight to who's here</span></div>
+    <div class="quick-chips">${quick.map(g => `<button class="chip quick" data-group-start="${esc(g.id)}">${PLAY}<span>${esc(g.name)}</span></button>`).join('')}</div>
+  </section>` : '';
   return `
   <div class="home-top"><button class="chip ghost set-chip" data-act="who" aria-label="Settings">${GEAR}<span>${me ? esc(me) : 'Settings'}</span></button></div>
   <div class="home-hero">
@@ -520,8 +599,12 @@ function viewHome() {
     <p class="dedication">Dedicated to the only guy who can lose points to inanimate objects, Greg.</p>
   </div>
   <button class="btn home-go" data-act="start-page">${PLAY}Start a game</button>
-  ${lastTxt}
-  ${live}`;
+  ${live}
+  ${chips}
+  <div class="home-cards">
+    ${daylightCard()}
+    <section class="card greg-card"><div class="caps">Greg fact of the day</div><p class="greg-q">${esc(gregFact())}</p></section>
+  </div>`;
 }
 
 // Start a game: your groups, a one-off game, and adding a group someone shared.
@@ -643,8 +726,20 @@ function viewLive() {
   const myLine = !me ? `<button class="note" data-act="who" style="display:block;width:100%;text-align:left;margin-bottom:16px">Tap to pick your name, so your games stand out. Your phone remembers it.</button>`
     : mine ? `<div class="note" style="margin-bottom:16px">${esc(me)}, you're on <b>Court ${mine.court}</b> this round.</div>`
     : r.byes.some(isMe) ? `<div class="note" style="margin-bottom:16px">${esc(me)}, you're sitting out this round.</div>` : '';
+  // A full rotation is the one natural finish line: offer the organizer to end the day (once per rotation).
+  const played = currentIndex(rounds);
+  const rot = defaultRounds(activeIds(S).length, S.courts);
+  const nudgeKey = `${gameId}:${played}`;
+  const nudge = isOrganizer() && played > 0 && played % rot === 0 && nudgeSeen() !== nudgeKey
+    ? `<section class="card nudge" role="status">
+      <div class="b nudge-h">🏁 That's a full rotation</div>
+      <p class="xs muted nudge-p">${played} rounds played, so everyone has had a fair turn. Keep going, or call it a day?</p>
+      <div class="nudge-b"><button class="btn plain" data-nudge-keep="${esc(nudgeKey)}">Keep playing</button><button class="btn" data-act="end">End the day</button></div>
+    </section>` : '';
+  const endBtn = isOrganizer() ? `<button class="btn soft end-day" data-act="end">End the day</button>` : '';
   return `
   ${gameBar()}
+  ${nudge}
   <div class="hero">
     <div><div class="caps game-name">${esc(gameTitle(S))}</div><div class="live caps" style="margin-top:10px"><i></i>Live now</div><div class="xl b" style="margin-top:8px">Round ${ci + 1}</div></div>
     <div class="muted">${ci} played</div>
@@ -653,9 +748,13 @@ function viewLive() {
   ${myLine}
   <section class="stack">${r.games.map((g, gi) => gameCard(g, ci, gi)).join('')}</section>
   ${r.byes.length ? `<section><div class="sec-h"><span class="caps">Sitting out</span></div><div class="chips">${r.byes.map(p => `<span class="chip sit">${nm(p)}</span>`).join('')}</div></section>` : ''}
+  ${endBtn}
   ${upcoming ? `<section><div class="sec-h"><span class="caps">Coming up</span><span class="xs muted">Changes if someone joins or leaves</span></div><div class="stack">${upcoming}</div></section>` : ''}
   ${done ? `<section><div class="sec-h"><span class="caps">Finished</span><span class="xs muted">Tap a game to fix its score</span></div><div class="stack">${done}</div></section>` : ''}`;
 }
+
+const NUDGE_KEY = 'dinkduck.rotationNudge';
+const nudgeSeen = () => { try { return localStorage.getItem(NUDGE_KEY) || ''; } catch { return ''; } };
 
 // Under the round: win by 2 or 1 (anyone who can edit flips it), and the Game options button.
 function roundTools() {
@@ -1206,6 +1305,7 @@ document.addEventListener('click', e => {
   if (!t) { if (e.target.id === 'scrim') closeSheet(); return; }
   const d = t.dataset;
   if (d.tab) { tab = d.tab; lateHint = null; screen = null; window.scrollTo(0, 0); render(true); return; }
+  if (d.nudgeKeep) { try { localStorage.setItem(NUDGE_KEY, d.nudgeKeep); } catch {} return render(true); }
   if (d.groupStart) return openHere(d.groupStart);
   if (d.groupEdit) { screen = { kind: 'group', gid: d.groupEdit, from: screen?.kind === 'here' ? 'here' : null }; groupHint = null; window.scrollTo(0, 0); return render(true); }
   if (d.pick) {

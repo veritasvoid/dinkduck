@@ -103,6 +103,6 @@
     return dark;
   }
 
-  window.ddTheme = { KEY: KEY, choice: choice, apply: apply, isDark: isDark, autoInfo: autoInfo, sunTimes: sunTimes, darkQuery: darkQuery };
+  window.ddTheme = { KEY: KEY, choice: choice, apply: apply, isDark: isDark, autoInfo: autoInfo, sunTimes: sunTimes, place: place, darkQuery: darkQuery };
   try { apply(); } catch (e) {}
 })();
