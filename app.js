@@ -1,6 +1,7 @@
 import { planRounds } from './scheduler.js?v=12';
 import { createStore } from './store.js?v=13';
 import * as push from './push.js?v=13';
+import './motion.js?v=1';
 
 // ---------- Constants ----------
 const TZ = 'America/Phoenix';

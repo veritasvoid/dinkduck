@@ -48,6 +48,7 @@ Popcorn-style pickleball round robin for the crew. Dedicated to Greg, the only g
 ## Files
 
 Plain static files, no build step. `scheduler.js` is the rotation logic, `app.js` the screens,
+`motion.js` the button animations (tab and switch highlights that glide, on/off knobs that stretch),
 `store.js` the sync layer and anonymous sign-in, `push.js` the alerts on the phone, `config.js` the Firebase and push settings.
 `vendor/firebase.js` is Firebase 13.5.1 (app, database, auth) bundled with esbuild.
 `worker/push-worker.js` is the Cloudflare Worker that sends the alerts (not used by GitHub Pages).
@@ -139,4 +140,4 @@ If a locked phone still shows the banner with no sound:
 Push these files to the root of a public repo, then Settings > Pages > Deploy from branch > `main` / root.
 
 ## Shipping an update
-Bump the `?v=` number in index.html, app.js, store.js, push.js and sw.js (and the cache name in sw.js) so phones pick up the new files.
+Bump the `?v=` number in index.html, app.js (which loads motion.js), store.js, push.js and sw.js (and the cache name in sw.js) so phones pick up the new files.

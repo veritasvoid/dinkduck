@@ -221,7 +221,7 @@ label.caps { display: block; margin: 0 4px 10px; }
 .toggle[data-allow-all]::after, .toggle.sw::after {
   content: ''; position: absolute; top: 5px; left: 5px; width: 26px; height: 26px; border-radius: 50%;
   background: var(--paper); box-shadow: 2px 2px 5px var(--lo), -1px -1px 3px var(--hi);
-  transition: transform 0.18s ease, background 0.18s ease;
+  transition: background 0.2s ease; /* the slide itself is in motion.js */
 }
 .toggle[data-allow-all]:not(.off)::after, .toggle.sw:not(.off)::after { transform: translateX(28px); background: var(--acc); }
 
@@ -287,6 +287,14 @@ nav.tabs button { display: flex; flex-direction: column; align-items: center; ju
 nav.tabs button svg { width: 22px; height: 22px; }
 nav.tabs button.on { color: var(--ink); background: var(--paper); box-shadow: var(--raise-sm); }
 nav.tabs button.on svg { color: var(--acc); }
+
+/* While the highlight glides (motion.js) a loose pill stands in for the chosen button's own raised look */
+.seg, nav.tabs .wrap { position: relative; }
+.gliding > button { position: relative; z-index: 1; transition: color 0.2s ease; }
+.seg.gliding > button.on, nav.tabs .gliding > button.on { background: transparent; box-shadow: none; }
+.glide { position: absolute; z-index: 0; pointer-events: none; border-radius: 18px; background: var(--paper); box-shadow: var(--raise-sm); }
+nav.tabs .glide { border-radius: 28px; }
+.seg.mini .glide { border-radius: 14px; }
 
 /* Bottom sheet */
 .scrim { position: fixed; inset: 0; background: rgba(21, 23, 26, 0.4); z-index: 40; opacity: 0; transition: opacity 0.2s; }
