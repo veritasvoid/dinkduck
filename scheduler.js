@@ -162,6 +162,9 @@ export function planRounds({ players, courts, count, history = [], seed = Date.n
   const nSit = n - playing;
   if (playing === 0) return Array.from({ length: count }, () => ({ games: [], byes: players.slice() }));
 
+  // 3 or more courts: too many ways to split players to list them all, so use the swap search.
+  if (playing >= 12) return planBySwaps({ s, players, nSit, playing, count, history, rnd, budgetMs, fixedSits });
+
   const deadline = Date.now() + budgetMs;
   let best = null, bestCost = Infinity, nodes = 0, dfsEnd = Infinity;
   const cur = [];
@@ -231,6 +234,92 @@ export function planRounds({ players, courts, count, history = [], seed = Date.n
     if (trial.length === count && cost < bestCost) { bestCost = cost; best = trial; }
   }
   return best;
+}
+
+// Plan for 3+ courts. First pick who sits each round (same rules as above: most games sits first,
+// then fewest sit-outs, not twice in a row, fixed sitters only in their round). Then start from
+// random games and keep swapping two players in a round while it makes things fairer
+// (simulated annealing): a repeat partner costs 1000, facing someone again costs more each time.
+function planBySwaps({ s, players, nSit, playing, count, history, rnd, budgetMs, fixedSits }) {
+  const n = players.length, idx = new Map(players.map((p, i) => [p, i]));
+  const sits = [], slots = [];
+  for (let d = 0; d < count; d++) {
+    const ri = history.length + d;
+    const sit = sitterOptions(s, players, nSit, ri, rnd, 1, fixedSits)[0];
+    const on = shuffle(players.filter(p => !sit.includes(p)), rnd);
+    const r = { games: [], byes: sit.slice() };
+    for (let k = 0; k < playing / 4; k++) r.games.push({ a: [on[4 * k], on[4 * k + 1]], b: [on[4 * k + 2], on[4 * k + 3]] });
+    applyRound(s, r, ri); // keeps games and sit-out counts up to date for the next round's pick
+    sits.push(sit);
+    slots.push(on.map(p => idx.get(p)));
+  }
+  // Partner and opponent counts from earlier rounds (for players still here).
+  const P = new Int32Array(n * n), O = new Int32Array(n * n);
+  const hist = makeStats(history);
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+    P[i * n + j] = hist.partner[key(players[i], players[j])] || 0;
+    O[i * n + j] = hist.opp[key(players[i], players[j])] || 0;
+  }
+  const bump = (M, a, b, d, w) => {
+    const i = a < b ? a * n + b : b * n + a, c = M[i];
+    M[i] = c + d;
+    if (w) return d > 0 ? w * c : -w * (c - 1);
+    return d > 0 ? 2 * c + 1 : -(2 * c - 1);
+  };
+  const game = (r, k, d) => {
+    const t = slots[r], b = 4 * k;
+    let dc = bump(P, t[b], t[b + 1], d, 1000) + bump(P, t[b + 2], t[b + 3], d, 1000);
+    for (let i = 0; i < 2; i++) for (let j = 2; j < 4; j++) dc += bump(O, t[b + i], t[b + j], d, 0);
+    return dc;
+  };
+  let cost = 0;
+  for (let r = 0; r < count; r++) for (let k = 0; k < playing / 4; k++) cost += game(r, k, 1);
+  let best = cost, bestSlots = slots.map(t => t.slice());
+  const t0 = Date.now(), end = t0 + budgetMs;
+  let temp = 3;
+  for (let it = 0; ; it++) {
+    if ((it & 1023) === 0) {
+      const now = Date.now();
+      if (now >= end || best === 0) break;
+      temp = 3 * (1 - (now - t0) / budgetMs) + 0.05;
+    }
+    const r = Math.floor(rnd() * count), t = slots[r];
+    let i, j, both = false;
+    if (rnd() < 0.5) {
+      // Swap one player with another (changes partners and opponents).
+      i = Math.floor(rnd() * playing);
+      j = Math.floor(rnd() * (playing - 1));
+      if (j >= i) j++;
+      if ((i >> 2) === (j >> 2) && (i & 2) === (j & 2)) continue; // same team: nothing changes
+    } else {
+      // Swap a whole team with a team on another court (keeps partners, changes opponents).
+      const ga = Math.floor(rnd() * (playing / 4));
+      let gb = Math.floor(rnd() * (playing / 4 - 1));
+      if (gb >= ga) gb++;
+      i = 4 * ga + (rnd() < 0.5 ? 0 : 2);
+      j = 4 * gb + (rnd() < 0.5 ? 0 : 2);
+      both = true;
+    }
+    const ki = i >> 2, kj = j >> 2;
+    const swap = () => { [t[i], t[j]] = [t[j], t[i]]; if (both) [t[i + 1], t[j + 1]] = [t[j + 1], t[i + 1]]; };
+    let d = game(r, ki, -1) + (kj !== ki ? game(r, kj, -1) : 0);
+    swap();
+    d += game(r, ki, 1) + (kj !== ki ? game(r, kj, 1) : 0);
+    if (d <= 0 || rnd() < Math.exp(-d / temp)) {
+      cost += d;
+      if (cost < best) { best = cost; bestSlots = slots.map(x => x.slice()); }
+    } else {
+      game(r, ki, -1); if (kj !== ki) game(r, kj, -1);
+      swap();
+      game(r, ki, 1); if (kj !== ki) game(r, kj, 1);
+    }
+  }
+  return bestSlots.map((t, r) => ({
+    games: Array.from({ length: playing / 4 }, (_, k) => ({
+      court: k + 1, a: [players[t[4 * k]], players[t[4 * k + 1]]], b: [players[t[4 * k + 2]], players[t[4 * k + 3]]],
+    })),
+    byes: sits[r].slice(),
+  }));
 }
 
 // Summary used by tests and the app's "fairness" note.
