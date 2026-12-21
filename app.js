@@ -696,9 +696,9 @@ function viewLive() {
   ${myLine}
   <section class="stack">${r.games.map((g, gi) => gameCard(g, ci, gi)).join('')}</section>
   ${r.byes.length ? `<section><div class="sec-h"><span class="caps">Sitting out</span></div><div class="chips">${r.byes.map(p => `<span class="chip sit">${nm(p)}</span>`).join('')}</div></section>` : ''}
-  ${endBtn}
   ${upcoming ? `<section><div class="sec-h"><span class="caps">Coming up</span><span class="xs muted">Changes if someone joins or leaves</span></div><div class="stack">${upcoming}</div></section>` : ''}
-  ${done ? `<section><div class="sec-h"><span class="caps">Finished</span><span class="xs muted">Tap a game to fix its score</span></div><div class="stack">${done}</div></section>` : ''}`;
+  ${done ? `<section><div class="sec-h"><span class="caps">Finished</span><span class="xs muted">Tap a game to fix its score</span></div><div class="stack">${done}</div></section>` : ''}
+  ${endBtn}`;
 }
 
 const NUDGE_KEY = 'dinkduck.rotationNudge';

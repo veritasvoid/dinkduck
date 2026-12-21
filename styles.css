@@ -561,9 +561,8 @@ body.nogame nav.tabs { display: none; }
 .round-tools .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; color: var(--ink); white-space: nowrap; }
 .round-tools svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 
-/* End the day: a button under the current round, and a nudge after each full rotation (organizer only) */
-.btn.end-day { margin-top: 24px; }
-.end-day + section { margin-top: 32px; }
+/* End the day: a button at the very bottom of Courts, and a nudge after each full rotation (organizer only) */
+.btn.end-day { margin-top: 32px; }
 .nudge { padding: 18px 20px; margin: 4px 0 16px; }
 .nudge-h { font-size: 18px; }
 .nudge-p { margin: 4px 0 14px; }
