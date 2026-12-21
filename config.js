@@ -16,5 +16,5 @@ export const FIREBASE_CONFIG = {
 // nothing gets sent until the URL is set.
 export const PUSH_CONFIG = {
   vapidPublicKey: "BKcxTF4S0NDy3OVAOB_UuK-6mxoAaImrGK0rgK4rnONJRnctG88iD-W9q_fcbTjYbTB2hSt2EgFf5jC3QNqP5WQ",
-  workerUrl: "",
+  workerUrl: "https://dinkduck-push.veritasvoid2025.workers.dev",
 };
