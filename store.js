@@ -5,7 +5,7 @@
 //   transact(path, fn)                 fn(current) returns the new value, or undefined to leave it
 //   update(path, { 'a/b': v, ... })    several children at once (all or nothing)
 //   uid                                this phone's anonymous sign-in id ('local' on this device only, null if sign-in failed)
-import { FIREBASE_CONFIG } from './config.js?v=10';
+import { FIREBASE_CONFIG } from './config.js?v=11';
 
 const BASE = 'dinkduck';
 
