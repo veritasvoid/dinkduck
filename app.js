@@ -201,16 +201,6 @@ const todaysGames = () => Object.entries(games).filter(([, g]) => g && g.day ===
   .map(([id, g]) => ({ id, ...normalize(structuredClone(g)) })).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 // A game's name: what the organizer called it, else where it is (games from before names existed).
 const gameTitle = g => g?.name || g?.location || 'Game';
-// A new game is named after its group (or place). If a game with that name is already on today,
-// the organizer's name is added ("Barney Farms (Ronnie)"), else a number.
-function defaultGameName(base) {
-  base = cleanCourt(base) || 'Game';
-  const clash = n => todaysGames().some(g => sameName(gameTitle(g), n));
-  if (!clash(base)) return base;
-  if (me) { const n = cleanCourt(`${base} (${me})`); if (!clash(n)) return n; }
-  for (let k = 2; k < 100; k++) { const n = cleanCourt(`${base} ${k}`); if (!clash(n)) return n; }
-  return base;
-}
 // Player names live in the game, and in the organizer's groups on their own phone.
 let addHint = null;       // setup screen: { name } when the typed name is already on the list
 let lateHint = null;      // Players tab: the same for a late arrival
@@ -496,7 +486,8 @@ function liveRow(g) {
   const ci = currentIndex(g.rounds);
   const mineHere = me && players.some(p => sameName(p.name, me));
   const bits = [g.location && !sameName(g.location, gameTitle(g)) ? g.location : '', `Round ${Math.min(ci + 1, Math.max(g.rounds.length, 1))}`, `${here} players`].filter(Boolean);
-  const tag = g.id === gameId ? '<span class="pill">Open</span>' : mineHere ? '<span class="pill green">You\'re in</span>' : '';
+  // You're in it: say so. Following it on this phone without playing: you're watching.
+  const tag = mineHere ? '<span class="pill green">You\'re playing</span>' : g.id === gameId ? '<span class="pill">Watching</span>' : '';
   return `<button class="row" data-open="${esc(g.id)}">
     <span class="live" aria-hidden="true"><i></i></span>
     <span class="t"><span class="b">${esc(gameTitle(g))}</span><span class="xs muted">${esc(bits.join(' · '))}</span></span>
@@ -594,7 +585,7 @@ function viewHere() {
   return `
   <div class="topbar"><button class="back" data-act="back">‹ Back</button><button class="back" data-group-edit="${esc(g.id)}">Edit group</button></div>
   <div class="hero tight"><div><div class="xl b">Who's here?</div><div class="muted" style="margin-top:6px">${esc(g.name)} · ${g.players.length} player${g.players.length === 1 ? '' : 's'}</div></div></div>
-  ${nameField(g.name)}
+  ${nameField()}
   <section class="card sum">
     <div class="sum-row"><span class="sum-k">Place</span><span class="sum-v">${esc(draft.location || 'No place')}<span class="xs muted sum-sub">${courtsTxt} · win by ${draft.winBy}</span></span><button class="linkbtn" data-act="place-toggle">${placeOpen ? 'Done' : 'Change'}</button></div>
     ${placeOpen ? `<div class="place-pick">
@@ -617,7 +608,7 @@ function viewHere() {
     }).join('')}</ul></div>` : '<div class="note" style="margin-top:14px">Nobody in this group yet. Tap <b>+ New</b> to add whoever is here.</div>'}
   </section>
   <div class="startbar"><div class="wrap">
-    <button class="btn" data-act="start" ${n < 4 ? 'disabled' : ''}>${n < 4 ? `Tick at least 4 players${n ? ` (${n} so far)` : ''}` : `Start with ${n} players`}</button>
+    ${startButton(n, 'Tick')}
     <p class="xs muted">${sub}</p>
   </div></div>`;
 }
@@ -800,13 +791,23 @@ function podiumSpot(r, place) {
 }
 
 // Name, place, courts and win-by for a game being set up (both with and without a group).
-function nameField(base) {
-  return `<section>
-    <label class="caps" for="game-name">Name this game</label>
-    <div class="field"><input id="game-name" data-draft-name value="${esc(draft.name)}" maxlength="${COURT_MAX}" placeholder="${esc(defaultGameName(base))}" autocomplete="off" autocapitalize="words" enterkeyhint="done"></div>
-    <p class="xs muted" style="margin:8px 4px 0">Leave it blank to use “${esc(defaultGameName(base))}”. Everyone sees this name on the home screen.</p>
+// Every game needs a name (it's how people find it on the home screen), so the box starts empty
+// and Start stays off until something is typed.
+function nameField() {
+  const need = !cleanCourt(draft.name);
+  return `<section class="name-field ${need ? 'need' : ''}">
+    <label class="name-label" for="game-name">Name this game <span class="req">Required</span></label>
+    <div class="field"><input id="game-name" data-draft-name value="${esc(draft.name)}" maxlength="${COURT_MAX}" placeholder="e.g. Monday Night Doubles" autocomplete="off" autocapitalize="words" enterkeyhint="done"></div>
+    <p class="xs muted" style="margin:8px 4px 0">Everyone sees this name on the home screen.</p>
   </section>`;
 }
+// The Start button's words and whether it can be tapped: a name first, then at least 4 players.
+function startState(n, verb) {
+  if (!cleanCourt(draft.name)) return { off: true, text: 'Name the game to start' };
+  if (n < 4) return { off: true, text: `${verb} at least 4 players${n ? ` (${n} so far)` : ''}` };
+  return { off: false, text: `Start with ${n} players` };
+}
+const startButton = (n, verb) => { const st = startState(n, verb); return `<button class="btn" data-act="start" data-verb="${verb}" ${st.off ? 'disabled' : ''}>${st.text}</button>`; };
 function winBySeg(cur, attr = 'win-by') {
   return `<div class="seg">${[2, 1].map(w => `<button data-${attr}="${w}" class="${cur === w ? 'on' : ''}">Win by ${w}</button>`).join('')}</div>`;
 }
@@ -816,7 +817,7 @@ function viewSetup() {
   return `
   <div class="topbar"><button class="back" data-act="back">‹ Back</button></div>
   <div class="hero tight"><div><div class="caps">One-off game</div><div class="xl b" style="margin-top:8px">Game settings</div></div></div>
-  ${nameField(draft.location)}
+  ${nameField()}
   <section>
     <label class="caps">Place</label>
     ${placeSelect(draft.location, 'draft')}
@@ -839,7 +840,7 @@ function viewSetup() {
       : '<p class="xs muted" style="margin:8px 4px 0">Type everyone who\'s playing today. Names stay with this game only and aren\'t saved for next time.</p>'}
   </section>
   <div class="startbar"><div class="wrap">
-    <button class="btn" data-act="start" ${n < 4 ? 'disabled' : ''}>${n < 4 ? `Add at least 4 players${n ? ` (${n} so far)` : ''}` : `Start with ${n} players`}</button>
+    ${startButton(n, 'Add')}
   </div></div>`;
 }
 // Under a place dropdown: offer to make the picked place home, when it isn't already.
@@ -1223,12 +1224,13 @@ function splitNames(raw) { return raw.split(/[\n,;]+/).map(s => s.trim().replace
 
 function startGame() {
   const names = draft.names;
+  if (!cleanCourt(draft.name)) { const el = $('#game-name'); el?.focus(); el?.scrollIntoView({ block: 'center' }); return toast('Give the game a name first'); }
   if (names.length < 4) return;
   const players = {};
   names.forEach((n, i) => { players[uid() + i] = { name: n, active: true, order: i }; });
   if (!isLocal() && !store.uid) { toast('Could not sign in. Check your connection and try again.'); return; }
   const grp = draft.groupId && findGroup(draft.groupId);
-  const title = cleanCourt(draft.name) || defaultGameName(grp ? grp.name : draft.location);
+  const title = cleanCourt(draft.name);
   const s = { day: today(), location: draft.location, courts: draft.courts, name: title, players, rounds: [], createdAt: Date.now(), winBy: draft.winBy === 1 ? 1 : 2,
     ...(grp ? { group: grp.id } : {}), ...(me ? { host: me } : {}), ...(isLocal() ? {} : { owner: store.uid }) };
   replan(s, { includeCurrent: true });
@@ -1526,7 +1528,14 @@ function clearGame(id) {
 
 document.addEventListener('input', e => {
   const ds = e.target.dataset || {};
-  if (ds.draftName !== undefined) { draft.name = e.target.value; return; }
+  if (ds.draftName !== undefined) {
+    draft.name = e.target.value;
+    // Update the Start button and the "required" glow as the name is typed, without redrawing the page.
+    e.target.closest('.name-field')?.classList.toggle('need', !cleanCourt(draft.name));
+    const b = document.querySelector('[data-act="start"]');
+    if (b) { const st = startState(draft.names.length, b.dataset.verb || 'Add'); b.disabled = st.off; b.textContent = st.text; }
+    return;
+  }
   if (ds.groupName !== undefined) {
     const g = findGroup(screen?.gid);
     if (g) { g.name = cleanCourt(e.target.value); saveGroups(); }
