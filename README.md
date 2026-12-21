@@ -7,7 +7,8 @@ Popcorn-style pickleball round robin for the crew. Dedicated to Greg, the only g
 - Several games at once: the home screen lists every game running today (location, players, round);
   tap one to follow it or start your own. A `?game=<id>` link (Share link button) jumps straight in
 - Live rounds, upcoming matchups, sit-outs and scores on everyone's phone
-- Anyone with the link can enter or fix a score; each score shows who entered it
+- Only players in a game (who joined with its code) and the organizer can enter scores or change the lineup; each score
+  shows who entered it. Everyone can still watch. See "Who can change what" below
 - Fair rotation: sit-outs spread evenly, no repeat partners when possible, opponents balanced
   (9 players on 2 courts over 9 rounds gets the perfect schedule)
 - Late arrivals and early leavers re-plan only the rounds that haven't started
@@ -23,7 +24,8 @@ Popcorn-style pickleball round robin for the crew. Dedicated to Greg, the only g
 ## Files
 
 Plain static files, no build step. `scheduler.js` is the rotation logic, `app.js` the screens,
-`store.js` the sync layer, `push.js` the alerts on the phone, `config.js` the Firebase and push settings.
+`store.js` the sync layer and anonymous sign-in, `push.js` the alerts on the phone, `config.js` the Firebase and push settings.
+`vendor/firebase.js` is Firebase 13.5.1 (app, database, auth) bundled with esbuild.
 `worker/push-worker.js` is the Cloudflare Worker that sends the alerts (not used by GitHub Pages).
 
 ## Live sync setup (Firebase, free tier)
@@ -37,8 +39,31 @@ Plain static files, no build step. `scheduler.js` is the rotation logic, `app.js
 
 Without a config the app runs on one device only, which is handy for trying it out.
 
-Whenever `database.rules.json` changes (it did for multiple games, regulars, alerts and custom courts), paste it into
+Whenever `database.rules.json` changes (it did for multiple games, regulars, alerts, custom courts and score locking), paste it into
 the Rules tab again and publish.
+
+## Who can change what
+
+There are no accounts. Each phone signs in to Firebase anonymously (a private id kept on the phone).
+
+- **Organizer:** the phone that started the game. It can do everything, including ending or restarting it. Its Players tab shows the game's 6-digit **game code**.
+- **Players:** open the organizer's **Share link** (it carries the code) or type the code when they first
+  tap a game, and pick their name. From then on they can enter and fix the score of any court in that
+  game and change the lineup (late arrivals, who left, courts, reshuffles), so a few players can run
+  things for everyone. Only the organizer can end or restart the game. Phones whose saved name is in the game join on their own once they have the code.
+- **Everyone else** can watch the rounds and standings but can't change anything.
+
+The database rules enforce this, not just the screens. Games started before this change have no
+organizer and stay open to anyone until they clear at midnight.
+
+One catch: "this phone" means this browser. If the organizer starts the game in Safari and then opens the
+home screen app (or clears website data), that's a different phone to Firebase and it won't be the
+organizer of that game.
+
+**One-time Firebase setup:** console.firebase.google.com > Build > Authentication > Get started >
+Sign-in method > Anonymous > Enable > Save. Then publish the new `database.rules.json` (Realtime Database >
+Rules). Do both right before or right after this version goes live, not mid-game: the old app can't write
+under the new rules, and the new app can't sign in until Anonymous is on.
 
 ## Push alerts setup (Cloudflare Worker, free)
 

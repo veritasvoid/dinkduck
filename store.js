@@ -3,6 +3,7 @@
 //   watch(path, cb) -> unsubscribe     live value (null when missing)
 //   put(path, value)                   set or delete (null)
 //   transact(path, fn)                 fn(current) returns the new value, or undefined to leave it
+//   uid                                this phone's anonymous sign-in id ('local' on this device only, null if sign-in failed)
 import { FIREBASE_CONFIG } from './config.js?v=10';
 
 const BASE = 'dinkduck';
@@ -16,15 +17,25 @@ export async function createStore() {
 }
 
 async function firebaseStore(cfg) {
-  const fb = await import('./vendor/firebase.js?v=10');
+  const fb = await import('./vendor/firebase.js?v=11');
   const app = fb.initializeApp(cfg);
   const db = fb.getDatabase(app);
+  // Anonymous sign-in: no account, just a private id that stays on this phone. The database rules
+  // use it to tell the organizer's phone and each player's phone apart.
+  const auth = fb.initializeAuth(app, { persistence: [fb.indexedDBLocalPersistence, fb.browserLocalPersistence] });
+  const uid = await new Promise(resolve => {
+    const stop = fb.onAuthStateChanged(auth, u => {
+      if (u) { stop(); resolve(u.uid); return; }
+      fb.signInAnonymously(auth).catch(e => { console.warn('Anonymous sign-in failed', e); stop(); resolve(null); });
+    });
+  });
   const ref = path => fb.ref(db, BASE + '/' + path);
   let connected = false;
   const connListeners = new Set();
   fb.onValue(fb.ref(db, '.info/connected'), s => { connected = !!s.val(); connListeners.forEach(f => f(connected)); });
   return {
     mode: 'live',
+    uid,
     onConnection(cb) { connListeners.add(cb); cb(connected); },
     watch(path, cb) { return fb.onValue(ref(path), s => cb(s.val()), e => { console.warn('watch failed', path, e); cb(null); }); },
     async put(path, value) { await fb.set(ref(path), value); },
@@ -57,6 +68,7 @@ function localStore() {
   window.addEventListener('storage', e => { if (e.key?.startsWith('dinkduck.')) notify(e.key.slice(9)); });
   return {
     mode: 'local',
+    uid: 'local',
     onConnection(cb) { cb(true); },
     watch(path, cb) {
       const w = { ...split(path), cb };
