@@ -60,8 +60,8 @@ let courts = (() => {
 const saveCourts = () => { try { localStorage.setItem(COURTS_KEY, JSON.stringify(courts)); } catch {} };
 const cleanCourt = n => String(n || '').trim().replace(/\s+/g, ' ').slice(0, COURT_MAX);
 const courtIndex = n => courts.findIndex(c => c.toLowerCase() === n.toLowerCase());
-let courtEdit = false;    // setup screen: rename / remove courts
-let draft = { location: courts[0] || '', courts: 2, rounds: null, names: [], name: '', groupId: null };
+const NEW_PLACE = '\u0001new'; // the "Add a new place" row in a place dropdown
+let draft = { location: '', courts: 2, rounds: null, names: [], name: '', groupId: null };
 
 // ---------- My groups ----------
 // Each organizer keeps their own groups on this phone, the same way as courts: a name, the usual
@@ -502,7 +502,6 @@ function viewHere() {
   const extra = draft.names.filter(x => !inGroup(g, x)).map(x => ({ name: x, isNew: true }));
   const list = [...extra, ...sortedPlayers(g)];
   const f = normName(hereFilter);
-  const placeOk = !!draft.location;
   const courtsTxt = `${draft.courts} court${draft.courts === 1 ? '' : 's'}`;
   const meta = p => {
     if (p.isNew) return 'New today';
@@ -512,17 +511,16 @@ function viewHere() {
   };
   const used = Math.min(draft.courts, Math.floor(n / 4)), sits = n - used * 4;
   const sub = n < 4 ? 'You need at least 4 to start.'
-    : !placeOk ? 'Pick where you\'re playing first.'
     : `${used} court${used === 1 ? '' : 's'} in use · ${sits ? `${sits} sit${sits === 1 ? 's' : ''} out each round` : 'everyone plays every round'}`;
   return `
   <div class="topbar"><button class="back" data-act="back">‹ Back</button><button class="back" data-group-edit="${esc(g.id)}">Edit group</button></div>
   <div class="hero tight"><div><div class="xl b">Who's here?</div><div class="muted" style="margin-top:6px">${esc(g.name)} · ${g.players.length} player${g.players.length === 1 ? '' : 's'}</div></div></div>
   <section class="card sum">
     <label class="sum-row"><span class="sum-k">Game name</span><input class="sum-in" data-draft-name value="${esc(draft.name)}" maxlength="${COURT_MAX}" placeholder="${esc(defaultGameName(g.name))}" autocomplete="off" autocapitalize="words" enterkeyhint="done"></label>
-    <div class="sum-row"><span class="sum-k">Place</span><span class="sum-v">${placeOk ? `${esc(draft.location)} · ${courtsTxt}` : 'Not picked yet'}</span>${placeOk ? `<button class="linkbtn" data-act="place-toggle">${placeOpen ? 'Done' : 'Change'}</button>` : ''}</div>
-    ${placeOpen || !placeOk ? `<div class="place-pick">
-      <div class="sec-h"><label class="caps" style="margin:0">Where</label>${courts.length ? `<span class="links"><button data-act="court-edit">${courtEdit ? 'Done' : 'Edit list'}</button></span>` : ''}</div>
-      ${viewCourts()}
+    <div class="sum-row"><span class="sum-k">Place</span><span class="sum-v">${esc(draft.location || 'No place')} · ${courtsTxt}</span><button class="linkbtn" data-act="place-toggle">${placeOpen ? 'Done' : 'Change'}</button></div>
+    ${placeOpen ? `<div class="place-pick">
+      <label class="caps">Where</label>
+      ${placeSelect(draft.location, 'draft')}
       <label class="caps" style="margin-top:16px">Courts</label>
       <div class="seg">${[1, 2, 3, 4].map(c => `<button data-courts="${c}" class="${draft.courts === c ? 'on' : ''}" aria-label="${c} court${c > 1 ? 's' : ''}">${c}</button>`).join('')}</div>
     </div>` : ''}
@@ -537,7 +535,7 @@ function viewHere() {
     }).join('')}</ul></div>` : '<div class="note" style="margin-top:14px">Nobody in this group yet. Tap <b>+ New</b> to add whoever is here.</div>'}
   </section>
   <div class="startbar"><div class="wrap">
-    <button class="btn" data-act="start" ${n < 4 || !placeOk ? 'disabled' : ''}>${n < 4 ? `Tick at least 4 players${n ? ` (${n} so far)` : ''}` : `Start with ${n} players`}</button>
+    <button class="btn" data-act="start" ${n < 4 ? 'disabled' : ''}>${n < 4 ? `Tick at least 4 players${n ? ` (${n} so far)` : ''}` : `Start with ${n} players`}</button>
     <p class="xs muted">${sub}</p>
   </div></div>`;
 }
@@ -556,8 +554,7 @@ function viewGroup() {
   </section>
   <section>
     <label class="caps">Usual place</label>
-    ${courts.length ? `<div class="seg${courts.length > 2 ? ' wrap' : ''}">${courts.map(l => `<button data-gplace="${esc(l)}" class="${sameName(g.place, l) ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>` : ''}
-    <form class="field" data-form="gplace-add"${courts.length ? ' style="margin-top:12px"' : ''}><input name="c" maxlength="${COURT_MAX}" placeholder="${courts.length ? 'Somewhere else? Add it' : 'Add the place you play at'}" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button class="btn green" type="submit">Add</button></form>
+    ${placeSelect(g.place, 'group')}
   </section>
   <section>
     <label class="caps">Usual courts</label>
@@ -695,9 +692,9 @@ function viewSetup() {
   return `
   <div class="hero"><div><div class="caps">New game day</div><div class="xl b" style="margin-top:8px">Set up</div></div></div>
   <section>
-    <div class="sec-h"><label class="caps" style="margin:0">Location</label>
-      ${courts.length ? `<span class="links"><button data-act="court-edit">${courtEdit ? 'Done' : 'Edit list'}</button></span>` : ''}</div>
-    ${viewCourts()}
+    <label class="caps">Place · optional</label>
+    ${placeSelect(draft.location, 'draft')}
+    <p class="xs muted" style="margin:8px 4px 0">${courts.length ? 'Your places are kept in settings (tap your name at the top).' : 'Add the places you play at once, then pick them from this list next time.'}</p>
   </section>
   <section>
     <label class="caps">Courts</label>
@@ -717,39 +714,45 @@ function viewSetup() {
       : '<p class="xs muted" style="margin:8px 4px 0">Type everyone who\'s playing today. Names stay with this game only and aren\'t saved for next time.</p>'}
   </section>
   <section><div class="note">Rounds keep coming, with everyone rotating in fairly, until you end the day. Games go to 11, win by 2.</div></section>
-  <section><button class="btn" data-act="start" ${n < 4 || !draft.location ? 'disabled' : ''}>Start game</button>
-    ${n >= 4 && !draft.location ? '<p class="xs muted" style="margin:8px 4px 0;text-align:center">Add where you\'re playing to start.</p>' : ''}</section>`;
+  <section><button class="btn" data-act="start" ${n < 4 ? 'disabled' : ''}>Start game</button></section>`;
 }
 
-// Location picker on the setup screen. Each phone keeps its own list of courts.
-function viewCourts() {
-  const addForm = ph => `<form class="field" data-form="court-add"${courts.length ? ' style="margin-top:12px"' : ''}><input id="add-court" name="c" maxlength="${COURT_MAX}" placeholder="${ph}" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button class="btn green" type="submit">Add</button></form>`;
-  if (!courts.length) return `${addForm('Add a court you play at')}
-    <p class="xs muted" style="margin:8px 4px 0">Like "Riverside Park" or "Rec center". Saved on this phone, so next time it's one tap.</p>`;
-  if (courtEdit) return `<div class="card roster"><ul class="plist">${courts.map((c, i) => `<li>
-      <input class="court-name" data-court-rename="${i}" value="${esc(c)}" maxlength="${COURT_MAX}" aria-label="Rename ${esc(c)}" autocomplete="off" autocapitalize="words" enterkeyhint="done">
-      <button class="x danger" data-court-del="${i}" aria-label="Remove ${esc(c)}">✕</button></li>`).join('')}</ul></div>
-    ${addForm('Add another court')}
-    <p class="xs muted" style="margin:8px 4px 0">Tap a name to rename it. These are saved on this phone only.</p>`;
-  return `<div class="seg${courts.length > 2 ? ' wrap' : ''}">${courts.map(l => `<button data-loc="${esc(l)}" class="${draft.location === l ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>`;
+// A dropdown of this phone's saved places (kept in settings), plus "no place" and "add a new one".
+// kind is 'draft' (the game being set up) or 'group' (a group's usual place).
+function placeSelect(cur, kind) {
+  const known = !cur || courtIndex(cur) !== -1;
+  return `<div class="field"><select class="place-sel" data-place-pick="${kind}" aria-label="Place">
+    <option value=""${cur ? '' : ' selected'}>${kind === 'group' ? 'No usual place' : 'No place'}</option>
+    ${courts.map(c => `<option value="${esc(c)}"${sameName(c, cur) ? ' selected' : ''}>${esc(c)}</option>`).join('')}
+    ${known ? '' : `<option value="${esc(cur)}" selected>${esc(cur)}</option>`}
+    <option value="${NEW_PLACE}">+ Add a new place…</option>
+  </select></div>`;
 }
-
-function addCourt(raw) {
+// Saves a place to the list (once) and returns its name as saved.
+function addPlace(raw) {
   const n = cleanCourt(raw);
-  if (!n) return;
+  if (!n) return '';
   const i = courtIndex(n);
-  if (i === -1) { courts.push(n); saveCourts(); }
-  draft.location = i === -1 ? n : courts[i];
+  if (i === -1) { courts.push(n); saveCourts(); return n; }
+  return courts[i];
+}
+function setPlace(kind, name) {
+  if (kind === 'group') { const g = findGroup(screen?.gid); if (g) { g.place = name; saveGroups(); } }
+  else draft.location = name;
 }
 
 function renameCourt(i, raw) {
   const old = courts[i], n = cleanCourt(raw);
   if (old == null) return;
-  if (!n || n === old) return render();
+  if (!n || n === old) { renderPlaces(); return; }
   const j = courtIndex(n);
-  if (j !== -1 && j !== i) { toast(`${courts[j]} is already on the list`); return render(); }
+  if (j !== -1 && j !== i) { toast(`${courts[j]} is already on the list`); renderPlaces(); return; }
   courts[i] = n; saveCourts();
   if (draft.location === old) draft.location = n;
+  let touched = false;
+  for (const g of groups) if (sameName(g.place, old)) { g.place = n; touched = true; }
+  if (touched) saveGroups();
+  if (sheetState?.type === 'me') renderPlaces();
   render();
 }
 
@@ -762,7 +765,7 @@ function viewPlayers() {
   const org = canManage();
   return `
   ${gameBar()}
-  <div class="hero"><div><div class="caps">${esc(gameTitle(S))}${S.name && !sameName(S.name, S.location) ? ` · ${esc(S.location)}` : ''}</div><div class="xl b" style="margin-top:8px">Players</div></div><div class="muted">${activeIds(S).length} here</div></div>
+  <div class="hero"><div><div class="caps">${esc(gameTitle(S))}${S.location && !sameName(S.name, S.location) ? ` · ${esc(S.location)}` : ''}</div><div class="xl b" style="margin-top:8px">Players</div></div><div class="muted">${activeIds(S).length} here</div></div>
   ${accessCard()}
   ${!org ? '' : lateFromGroup()}
   ${!org ? '' : `<section>
@@ -955,6 +958,11 @@ function renderSheet() {
         <button class="btn green" data-act="restart">Start over with the same players</button>
         <button class="btn plain" data-act="close">Keep playing</button>
       </div></div>`;
+  } else if (sheetState.type === 'place-new') {
+    sh.innerHTML = `<div class="wrap"><div class="grab"></div>
+      <div class="sheet-h"><div class="lg b">Add a place</div><button class="x" data-act="close" aria-label="Close">✕</button></div>
+      <p class="muted">It's saved to your places on this phone, so next time it's in the list.</p>
+      <form class="field" data-form="place-new"><input id="place-new-name" name="c" maxlength="${COURT_MAX}" placeholder="Like “Riverside Park”" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button class="btn green" type="submit">Add</button></form></div>`;
   } else if (sheetState.type === 'me') {
     const names = S ? Object.values(S.players).sort((x, y) => x.order - y.order).map(p => p.name) : [];
     sh.innerHTML = `<div class="wrap"><div class="grab"></div>
@@ -965,6 +973,7 @@ function renderSheet() {
         <form class="field" data-form="me" style="margin-top:12px"><input name="n" placeholder="${names.length ? 'Or type your name' : 'Your name'}" value="${esc(me)}" autocomplete="off" autocapitalize="words"><button class="btn green" type="submit">Save</button></form>
       </section>
       <section class="set" id="alerts">${alertsBlock()}</section>
+      <section class="set" id="places">${placesBlock()}</section>
       <section class="set">
         <div class="set-h"><span class="b">Appearance</span></div>
         <div class="seg">${[['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => `<button data-theme="${v}" class="${theme === v ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -972,6 +981,18 @@ function renderSheet() {
       </section></div>`;
   }
 }
+
+// ---------- My places (in settings) ----------
+function placesBlock() {
+  const list = courts.length ? `<div class="card roster"><ul class="plist">${courts.map((c, i) => `<li>
+      <input class="court-name" data-court-rename="${i}" value="${esc(c)}" maxlength="${COURT_MAX}" aria-label="Rename ${esc(c)}" autocomplete="off" autocapitalize="words" enterkeyhint="done">
+      <button class="x danger" data-court-del="${i}" aria-label="Remove ${esc(c)}">✕</button></li>`).join('')}</ul></div>` : '';
+  return `<div class="set-h"><span class="b">My places</span><span class="xs muted">${courts.length ? 'Tap a name to rename it' : 'Where you play'}</span></div>
+    ${list}
+    <form class="field" data-form="court-add"${courts.length ? ' style="margin-top:12px"' : ''}><input id="add-court" name="c" maxlength="${COURT_MAX}" placeholder="${courts.length ? 'Add another place' : 'Add a place you play at'}" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button class="btn green" type="submit">Add</button></form>
+    <p class="xs muted" style="margin:8px 4px 0">You pick from these when you set up a game or a group. Saved on this phone only.</p>`;
+}
+function renderPlaces() { const el = sheetState?.type === 'me' && $('#places'); if (el) el.innerHTML = placesBlock(); }
 
 // ---------- Alerts ----------
 const BELL = '<path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>';
@@ -1091,10 +1112,10 @@ document.addEventListener('click', e => {
     if (i === -1) draft.names.push(d.pick); else draft.names.splice(i, 1);
     return render(true);
   }
-  if (d.gplace || d.gcourts) {
+  if (d.gcourts) {
     const g = findGroup(screen?.gid);
     if (!g) return;
-    if (d.gplace) g.place = d.gplace; else g.courts = +d.gcourts;
+    g.courts = +d.gcourts;
     saveGroups(); return render(true);
   }
   if (d.grm) {
@@ -1111,13 +1132,16 @@ document.addEventListener('click', e => {
     return render(true);
   }
   if (d.go) { tab = d.go; window.scrollTo(0, 0); render(true); return; }
-  if (d.loc) { draft.location = d.loc; return render(); }
   if (d.courtDel) {
     const [c] = courts.splice(+d.courtDel, 1);
     if (c == null) return;
     saveCourts();
-    if (draft.location === c) draft.location = courts[0] || '';
-    if (!courts.length) courtEdit = false;
+    // A removed place is gone everywhere on this phone, groups included.
+    if (sameName(draft.location, c)) draft.location = '';
+    let touched = false;
+    for (const g of groups) if (sameName(g.place, c)) { g.place = ''; touched = true; }
+    if (touched) saveGroups();
+    renderPlaces();
     toast(`${c} removed`);
     return render(true);
   }
@@ -1162,7 +1186,7 @@ document.addEventListener('click', e => {
     case 'close': return closeSheet();
     case 'back': return goBack();
     case 'group-new': {
-      const g = cleanGroup({ id: newGroupId(), name: '', place: courts[0] || '', courts: 2, players: [] });
+      const g = cleanGroup({ id: newGroupId(), name: '', place: '', courts: 2, players: [] });
       groups.push(g); saveGroups();
       screen = { kind: 'group', gid: g.id, isNew: true }; groupHint = null;
       window.scrollTo(0, 0); render(true);
@@ -1200,7 +1224,6 @@ document.addEventListener('click', e => {
     case 'end': return openSheet({ type: 'confirm-end' });
     case 'who': sheetState = null; return openSheet({ type: 'me' });
     case 'none-in': draft.names = []; addHint = null; return render();
-    case 'court-edit': courtEdit = !courtEdit; return render(true);
     case 'alerts-on': return enableAlerts();
     case 'alerts-off': return runAlert(async () => { await push.disable(store); toast('Alerts turned off on this phone'); });
     case 'alerts-mute': return runAlert(async () => { await push.setMuted(store, alertStatus !== 'muted'); toast(alertStatus === 'muted' ? 'Alerts back on' : 'Alerts muted on this phone'); });
@@ -1223,7 +1246,7 @@ document.addEventListener('click', e => {
     }
     case 'lobby': openGame(null); tab = 'live'; window.scrollTo(0, 0); return render(true);
     case 'new-game': openGame(null); tab = 'players'; screen = null; draft.groupId = null; draft.name = ''; draft.names = [];
-      draft.location = courts.find(l => !todaysGames().some(g => g.location === l)) || (courts.includes(draft.location) ? draft.location : courts[0] || ''); window.scrollTo(0, 0); return render(true);
+      draft.location = ''; placeOpen = false; window.scrollTo(0, 0); return render(true);
     case 'share': return shareGame();
     case 'save-score': return saveScore();
     case 'clear-score': {
@@ -1240,9 +1263,11 @@ function openHere(gid) {
   if (!g) return;
   openGame(null);
   screen = { kind: 'here', gid };
-  draft.groupId = gid; draft.names = []; draft.courts = g.courts; hereFilter = ''; courtEdit = false;
-  if (g.place) addCourt(g.place); else draft.location = '';
-  placeOpen = !draft.location;
+  draft.groupId = gid; draft.names = []; draft.courts = g.courts; hereFilter = '';
+  // Only a place still on this phone's list is used; one removed in settings stays removed.
+  const pi = g.place ? courtIndex(g.place) : -1;
+  draft.location = pi === -1 ? '' : courts[pi];
+  placeOpen = false;
   draft.name = defaultGameName(g.name);
   window.scrollTo(0, 0);
   render(true);
@@ -1360,6 +1385,19 @@ document.addEventListener('input', e => {
 
 // Renaming a court: save when the field loses focus or Enter is pressed.
 document.addEventListener('change', e => {
+  const kind = e.target.dataset?.placePick;
+  if (kind) {
+    const v = e.target.value;
+    if (v === NEW_PLACE) {
+      const g = kind === 'group' ? findGroup(screen?.gid) : null;
+      e.target.value = kind === 'group' ? (g?.place || '') : draft.location;
+      openSheet({ type: 'place-new', for: kind });
+      setTimeout(() => $('#place-new-name')?.focus(), 80);
+      return;
+    }
+    setPlace(kind, v);
+    return render(true);
+  }
   const i = e.target.dataset?.courtRename;
   if (i != null) renameCourt(+i, e.target.value);
 });
@@ -1409,18 +1447,19 @@ document.addEventListener('submit', e => {
     render(true);
     const box = $('#grp-add');
     if (box) { box.value = dupe ? dupe + ' ' : ''; box.focus(); }
-  } else if (kind === 'gplace-add') {
-    const g = findGroup(screen?.gid), n = cleanCourt(raw);
-    if (!g || !n) return;
-    const i = courtIndex(n);
-    if (i === -1) { courts.push(n); saveCourts(); }
-    g.place = i === -1 ? n : courts[i]; saveGroups();
-    render(true);
+  } else if (kind === 'place-new') {
+    const n = addPlace(raw);
+    if (!n) return;
+    setPlace(sheetState?.for, n);
+    closeSheet(); render(true);
+    toast(`${n} saved to your places`);
   } else if (kind === 'court-add') {
-    input.value = '';
-    addCourt(raw);
-    render(true);
-    if (courtEdit) $('#add-court')?.focus();
+    const n = cleanCourt(raw);
+    if (!n) return;
+    if (courtIndex(n) !== -1) { toast(`${courts[courtIndex(n)]} is already on the list`); return; }
+    addPlace(n);
+    renderPlaces(); render();
+    $('#add-court')?.focus();
   } else if (kind === 'me') {
     if (raw.trim()) { setMe(raw); push.refresh(store, me, gameId); claimSelf(); closeSheet(); render(true); }
   } else if (kind === 'late-add') {
@@ -1514,7 +1553,7 @@ async function shareGame() {
   const url = new URL(location.href);
   url.search = ''; url.hash = '';
   url.searchParams.set('game', gameId);
-  const text = S ? `Dink&Duck: ${gameTitle(S)}${S.name && !sameName(S.name, S.location) ? ` at ${S.location}` : ''}` : 'Dink&Duck game';
+  const text = S ? `Dink&Duck: ${gameTitle(S)}${S.location && S.name && !sameName(S.name, S.location) ? ` at ${S.location}` : ''}` : 'Dink&Duck game';
   try {
     if (navigator.share) { await navigator.share({ title: 'Dink&Duck', text, url: url.href }); return; }
   } catch (e) { if (e.name === 'AbortError') return; }

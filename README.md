@@ -2,8 +2,9 @@
 
 Popcorn-style pickleball round robin for the crew. Dedicated to Greg, the only guy who can lose a point to the net.
 
-- Your own courts: each phone keeps its own list of places it plays at (add, rename, remove on the
-  setup screen under Location > Edit list), so a crew in another city never sees ours
+- My places: each phone keeps its own list of places it plays at (add, rename, remove in settings,
+  under your name at the top), so a crew in another city never sees ours. Setting up a game or a group,
+  you pick the place from a dropdown (or "No place"; a place is optional)
 - Several games at once: the home screen lists every game running today (location, players, round);
   tap one to follow it or start your own. A `?game=<id>` link (Share link button) jumps straight in
 - Live rounds, upcoming matchups, sit-outs and scores on everyone's phone
