@@ -1,6 +1,6 @@
 // Network first so everyone gets the latest version; the cache only covers being offline.
-const CACHE = 'dinkduck-v12';
-const SHELL = ['./', 'index.html', 'styles.css?v=10', 'app.js?v=11', 'theme.js?v=11', 'scheduler.js?v=11', 'store.js?v=10', 'push.js?v=10', 'config.js?v=10', 'vendor/firebase.js?v=10',
+const CACHE = 'dinkduck-v13';
+const SHELL = ['./', 'index.html', 'styles.css?v=10', 'app.js?v=12', 'theme.js?v=11', 'scheduler.js?v=11', 'store.js?v=10', 'push.js?v=12', 'config.js?v=10', 'vendor/firebase.js?v=10',
   'manifest.webmanifest', 'icons/logo-256.png', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
@@ -19,7 +19,9 @@ self.addEventListener('fetch', e => {
   );
 });
 
-// Round alerts sent by the push Worker.
+// Round alerts sent by the push Worker. Ask for the full alert: sound, vibration (Android) and a
+// fresh buzz even when it replaces an earlier alert with the same tag. The phone's own settings still
+// have the final say (see README > "No sound on alerts").
 self.addEventListener('push', e => {
   let msg = {};
   try { msg = e.data ? e.data.json() : {}; } catch { msg = { body: e.data && e.data.text() }; }
@@ -29,6 +31,9 @@ self.addEventListener('push', e => {
     badge: 'icons/favicon-48.png',
     tag: msg.tag || 'dinkduck-round',
     renotify: true,
+    silent: false,
+    vibrate: [300, 120, 300, 120, 300],
+    timestamp: Date.now(),
     data: { url: msg.url || './' },
   }));
 });

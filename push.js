@@ -88,13 +88,16 @@ export async function refresh(store, name, game) {
   if (sub) await save(store, sub, name).catch(() => {});
 }
 
-export async function sendTest() {
+// Ask the Worker for a test alert. With a delay the Worker waits before sending, so the phone can be
+// locked first (a locked phone can't run a timer of its own). Returns { ok, delayed }.
+export async function sendTest(delay = 0) {
   const sub = await currentSub();
-  if (!sub || !workerReady()) return false;
+  if (!sub || !workerReady()) return { ok: false };
   const res = await fetch(PUSH_CONFIG.workerUrl.replace(/\/$/, '') + '/test', {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: await subKey(sub.endpoint) }),
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: await subKey(sub.endpoint), delay }),
   });
-  return res.ok;
+  const body = await res.json().catch(() => ({}));
+  return { ok: res.ok && body.ok !== false, delayed: !!body.delayed };
 }
 
 // Ask the Worker to check whether a new round started. It reads the live session itself and only

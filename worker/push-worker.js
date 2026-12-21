@@ -5,7 +5,8 @@
 //               game an alert like
 //               "You're up on Court 2 with Sam vs. Alex and Jo" or "You're sitting this round".
 //               Safe to call any number of times: it remembers what it already sent.
-// POST /test    {"key": "<subscription key>"} sends a test alert to that one phone.
+// POST /test    {"key": "<subscription key>", "delay": 10} sends a test alert to that one phone,
+//               after up to 15 seconds so the phone can be locked first.
 // GET  /        Health check.
 //
 // Secrets (Worker > Settings > Variables and Secrets):
@@ -34,8 +35,13 @@ export default {
         return json(await notifyRound(env, game), 200, cors);
       }
       if (req.method === 'POST' && url.pathname === '/test') {
-        const { key } = await req.json().catch(() => ({}));
-        return json(await sendTest(env, key), 200, cors);
+        const { key, delay } = await req.json().catch(() => ({}));
+        const wait = Math.min(Math.max(Number(delay) || 0, 0), 15);
+        if (!wait) return json(await sendTest(env, key), 200, cors);
+        // Answer now and send later. Waiting doesn't use CPU time, so this fits the free plan.
+        if (!key || !/^[\w-]{10,40}$/.test(key)) return json({ ok: false, error: 'bad key' }, 200, cors);
+        ctx.waitUntil(new Promise(r => setTimeout(r, wait * 1000)).then(() => sendTest(env, key)).catch(e => console.error(e)));
+        return json({ ok: true, delayed: wait }, 200, cors);
       }
       if (url.pathname === '/') return json({ ok: true, service: 'dinkduck-push' }, 200, cors);
       return json({ error: 'not found' }, 404, cors);
@@ -127,7 +133,7 @@ async function sendTest(env, key) {
   const db = await firebase(env);
   const sub = await db.get(`dinkduck/push/subs/${key}`);
   if (!sub?.endpoint) return { ok: false, error: 'not subscribed' };
-  const r = await sendPush(env, sub, { title: 'Dink&Duck', body: "Alerts are on. We'll ping you when it's your turn.", tag: 'dinkduck-test', url: './' });
+  const r = await sendPush(env, sub, { title: 'Dink&Duck', body: "Alerts are on. We'll ping you when it's your turn.", tag: `dinkduck-test-${Date.now()}`, url: './' });
   if (r.gone) await db.put(`dinkduck/push/subs/${key}`, null);
   return r;
 }
