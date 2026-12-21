@@ -100,7 +100,7 @@ const canManage = () => isOrganizer() || isAllowed(myPlayer());
 const canScore = canManage;
 // Old games get cleared by whoever is allowed to (the organizer, or anyone once a day has passed).
 const mayClear = g => isLocal() || !g.owner || g.owner === store?.uid || (g.createdAt || 0) < Date.now() - 86_400_000;
-const playerByName = n => S && Object.keys(S.players).find(id => S.players[id].name.toLowerCase() === String(n).toLowerCase());
+const playerByName = n => S && Object.keys(S.players).find(id => sameName(S.players[id].name, n));
 // Another phone already has this player's name in this game.
 const takenElsewhere = pid => !!pid && !!access.claims?.[pid] && access.claims[pid] !== store?.uid;
 
@@ -143,8 +143,9 @@ function lockedReason() {
 }
 const todaysGames = () => Object.entries(games).filter(([, g]) => g && g.day === today() && g.players)
   .map(([id, g]) => ({ id, ...normalize(structuredClone(g)) })).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-let roster = {};          // everyone who has ever played: { key: { name, lastSeen, days } }, never auto-cleared
-let rosterEdit = false;   // setup screen: show remove buttons on the roster
+// Player names live only inside a game: nothing is saved for future games.
+let addHint = null;       // setup screen: { name } when the typed name is already on the list
+let lateHint = null;      // Players tab: the same for a late arrival
 let alertStatus = 'off';  // this phone's push alert state, see push.status()
 let alertBusy = false;
 
@@ -168,43 +169,11 @@ function autoHint() {
   return `Auto goes dark from sunset to sunrise (sunset ${t(info.set)}, sunrise ${t(info.rise)} today). If your phone switches on its own, Auto follows it instead.`;
 }
 
-// ---------- Roster ----------
-const rosterKey = n => n.trim().toLowerCase().replace(/[.#$\[\]\/\s]+/g, '_').slice(0, 40) || '_';
-const rosterList = () => Object.entries(roster).filter(([, p]) => p && p.name)
-  .sort(([, a], [, b]) => (b.lastSeen || '').localeCompare(a.lastSeen || '') || (b.days || 0) - (a.days || 0) || a.name.localeCompare(b.name))
-  .map(([key, p]) => ({ key, ...p }));
-// Adds new names to the roster and marks everyone as seen today.
-function rememberPlayers(names) {
-  const d = today();
-  for (const n of names) {
-    const key = rosterKey(n), cur = roster[key];
-    if (cur && cur.lastSeen === d) continue;
-    const entry = { name: cur?.name || n, lastSeen: d, days: (cur?.days || 0) + 1 };
-    roster[key] = entry;
-    store.put(`roster/${key}`, entry).catch(e => console.warn('roster save failed', e));
-  }
-}
-// A short-lived build split the regulars into groups (dinkduck/groups). Fold every name back
-// into the one shared list, keeping the most recent lastSeen and the higher day count, then drop the groups.
-function foldGroupsIntoRoster(groups) {
-  if (!groups || typeof groups !== 'object') return;
-  const all = {};
-  for (const g of Object.values(groups)) {
-    for (const [key, p] of Object.entries((g && g.players) || {})) {
-      if (!p || !p.name) continue;
-      const cur = all[key];
-      all[key] = !cur ? { ...p } : {
-        name: cur.name,
-        lastSeen: [cur.lastSeen || '', p.lastSeen || ''].sort().pop() || undefined,
-        days: Math.max(cur.days || 0, p.days || 0),
-      };
-    }
-  }
-  Promise.all(Object.entries(all).map(([key, p]) => store.transact(`roster/${key}`, c => {
-    const lastSeen = [c?.lastSeen || '', p.lastSeen || ''].sort().pop();
-    return { name: c?.name || p.name, ...(lastSeen ? { lastSeen } : {}), days: Math.max(c?.days || 0, p.days || 0) };
-  }))).then(() => store.put('groups', null)).catch(e => console.warn('group fold failed', e));
-}
+// ---------- Names ----------
+// Two names are the same player if they match ignoring capitals and extra spaces ("mike  b" = "Mike B").
+const sameName = (a, b) => normName(a) === normName(b);
+function normName(n) { return String(n ?? '').trim().replace(/\s+/g, ' ').toLowerCase(); }
+const dupeMsg = n => `There's already a ${n}. If this is someone else, add a last initial, like “${n} B”.`;
 function shortDate(d) {
   if (!d) return '';
   const t = today();
@@ -233,8 +202,8 @@ function defaultRounds(n, courts) {
 const FIXED_SIT_ROUND = { 'jay a': 7 };
 const FIXED_SIT_ABOVE = 8;
 const fixedSits = s => activeIds(s).length <= FIXED_SIT_ABOVE ? {} : Object.fromEntries(Object.entries(s.players)
-  .filter(([, p]) => FIXED_SIT_ROUND[(p.name || '').trim().toLowerCase()])
-  .map(([id, p]) => [id, FIXED_SIT_ROUND[p.name.trim().toLowerCase()] - 1]));
+  .filter(([, p]) => FIXED_SIT_ROUND[normName(p.name)])
+  .map(([id, p]) => [id, FIXED_SIT_ROUND[normName(p.name)] - 1]));
 // Keeps rounds already on court, re-plans the rest for whoever is here now.
 function replan(s, { includeCurrent = false } = {}) {
   const rounds = s.rounds;
@@ -551,11 +520,6 @@ function podiumSpot(r, place) {
 
 function viewSetup() {
   const n = draft.names.length;
-  const picked = new Set(draft.names.map(x => x.toLowerCase()));
-  const saved = rosterList();
-  const savedNames = new Set(saved.map(p => p.name.toLowerCase()));
-  // Typed-in names that aren't regulars yet show at the top, already ticked.
-  const list = [...draft.names.filter(x => !savedNames.has(x.toLowerCase())).map(x => ({ key: rosterKey(x), name: x, isNew: true })), ...saved];
   return `
   <div class="hero"><div><div class="caps">New game day</div><div class="xl b" style="margin-top:8px">Set up</div></div></div>
   <section>
@@ -568,20 +532,12 @@ function viewSetup() {
     <div class="seg">${[1, 2, 3, 4].map(c => `<button data-courts="${c}" class="${draft.courts === c ? 'on' : ''}" aria-label="${c} court${c > 1 ? 's' : ''}">${c}</button>`).join('')}</div>
   </section>
   <section>
-    <div class="sec-h"><label class="caps" for="add-name" style="margin:0">Who's here · ${n}</label>
-      ${list.length ? `<span class="links">${n < list.length ? '<button data-act="all-in">Select all</button>' : ''}${n ? '<button data-act="none-in">Clear</button>' : ''}<button data-act="roster-edit">${rosterEdit ? 'Done' : 'Edit list'}</button></span>` : ''}</div>
-    <form class="field" data-form="draft-add"><input id="add-name" name="n" placeholder="${list.length ? 'Someone new? Add their name' : 'Add a name (or paste a list)'}" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button class="btn green" type="submit">Add</button></form>
-    ${list.length ? `<div class="card roster" style="margin-top:12px"><ul class="plist">${list.map(p => {
-      const on = picked.has(p.name.toLowerCase());
-      const days = p.days || 1, last = shortDate(p.lastSeen);
-      const meta = p.isNew ? 'New today' : `${days} game day${days === 1 ? '' : 's'} · ${last === 'Today' ? 'played today' : 'last played ' + last}`;
-      return `<li class="${on ? 'in' : ''}">
-        ${rosterEdit && !p.isNew
-          ? `<span class="nm">${esc(p.name)}<div class="xs muted meta">${esc(meta)}</div></span><button class="x danger" data-unroster="${esc(p.key)}" aria-label="Remove ${esc(p.name)} from the list">✕</button>`
-          : `<button class="pick" data-pick="${esc(p.name)}" aria-pressed="${on}"><span class="tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span class="nm">${esc(p.name)}<div class="xs muted meta">${esc(meta)}</div></span>${on ? `<span class="num">${draft.names.findIndex(x => x.toLowerCase() === p.name.toLowerCase()) + 1}</span>` : ''}</button>`}
-      </li>`;
-    }).join('')}</ul></div>` : ''}
-    ${roster && Object.keys(roster).length ? '' : '<p class="xs muted" style="margin:8px 4px 0">Everyone you add is saved to your regulars list, so next time you just tick who showed up.</p>'}
+    <div class="sec-h"><label class="caps" for="add-name" style="margin:0">Players · ${n}</label>
+      ${n ? '<span class="links"><button data-act="none-in">Clear</button></span>' : ''}</div>
+    <form class="field" data-form="draft-add"><input id="add-name" name="n" placeholder="${n ? 'Add another name' : 'Add a name (or paste a list)'}" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button class="btn green" type="submit">Add</button></form>
+    ${addHint ? `<p class="hint warn" role="alert">${esc(dupeMsg(addHint))}</p>` : ''}
+    ${n ? `<div class="card" style="margin-top:12px"><ul class="plist">${draft.names.map((p, i) => `<li><span class="num">${i + 1}</span><span class="nm">${esc(p)}</span><button class="x" data-del="${i}" aria-label="Remove ${esc(p)}">✕</button></li>`).join('')}</ul></div>`
+      : '<p class="xs muted" style="margin:8px 4px 0">Type everyone who\'s playing today. Names stay with this game only and aren\'t saved for next time.</p>'}
   </section>
   <section><div class="note">Rounds keep coming, with everyone rotating in fairly, until you end the day. Games go to 11, win by 2.</div></section>
   <section><button class="btn" data-act="start" ${n < 4 || !draft.location ? 'disabled' : ''}>Start game</button>
@@ -627,16 +583,14 @@ function viewPlayers() {
   const ids = Object.entries(S.players).sort((a, b) => a[1].order - b[1].order).map(([id]) => id);
   const ci = currentIndex(S.rounds);
   const org = canManage();
-  const inSession = new Set(Object.values(S.players).map(p => p.name.toLowerCase()));
-  const regulars = rosterList().filter(p => !inSession.has(p.name.toLowerCase()));
   return `
   ${gameBar()}
   <div class="hero"><div><div class="caps">${esc(S.location)}</div><div class="xl b" style="margin-top:8px">Players</div></div><div class="muted">${activeIds(S).length} here</div></div>
   ${accessCard()}
   ${!org ? '' : `<section>
     <label class="caps" for="late-name">Late arrival</label>
-    <form class="field" data-form="late-add"><input id="late-name" name="n" placeholder="Name" autocomplete="off" enterkeyhint="done"><button class="btn green" type="submit">Add</button></form>
-    ${regulars.length ? `<div class="chips" style="margin-top:12px">${regulars.slice(0, 12).map(p => `<button class="chip ghost add" data-late="${esc(p.name)}">+ ${esc(p.name)}</button>`).join('')}</div>` : ''}
+    <form class="field" data-form="late-add"><input id="late-name" name="n" placeholder="Name" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button class="btn green" type="submit">Add</button></form>
+    ${lateHint ? `<p class="hint warn" role="alert">${esc(dupeMsg(lateHint))}</p>` : ''}
     <p class="xs muted" style="margin:8px 4px 0">New players go into the upcoming rounds. Players who already played keep their games.</p>
   </section>`}
   <section>
@@ -755,13 +709,13 @@ function renderSheet() {
         <button class="btn plain" data-act="close">Keep playing</button>
       </div></div>`;
   } else if (sheetState.type === 'me') {
-    const names = S ? Object.values(S.players).sort((x, y) => x.order - y.order).map(p => p.name) : rosterList().slice(0, 16).map(p => p.name);
+    const names = S ? Object.values(S.players).sort((x, y) => x.order - y.order).map(p => p.name) : [];
     sh.innerHTML = `<div class="wrap"><div class="grab"></div>
       <div class="sheet-h"><div><div class="caps">This phone</div><div class="lg b" style="margin-top:4px">You &amp; your settings</div></div><button class="x" data-act="close" aria-label="Close">✕</button></div>
       <section class="set">
         <div class="set-h"><span class="b">Your name</span><span class="xs muted">Highlights your games${push.supported() ? ' and picks your alerts' : ''}</span></div>
-        ${names.length ? `<div class="chips">${names.map(n => `<button class="chip ${me && n.toLowerCase() === me.toLowerCase() ? 'sel' : 'ghost'}" data-me="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}
-        <form class="field" data-form="me" style="margin-top:12px"><input name="n" placeholder="Or type your name" value="${esc(me)}" autocomplete="off" autocapitalize="words"><button class="btn green" type="submit">Save</button></form>
+        ${names.length ? `<div class="chips">${names.map(n => `<button class="chip ${me && sameName(n, me) ? 'sel' : 'ghost'}" data-me="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}
+        <form class="field" data-form="me" style="margin-top:12px"><input name="n" placeholder="${names.length ? 'Or type your name' : 'Your name'}" value="${esc(me)}" autocomplete="off" autocapitalize="words"><button class="btn green" type="submit">Save</button></form>
       </section>
       <section class="set" id="alerts">${alertsBlock()}</section>
       <section class="set">
@@ -861,11 +815,10 @@ function startGame() {
   if (!isLocal() && !store.uid) { toast('Could not sign in. Check your connection and try again.'); return; }
   const s = { day: today(), location: draft.location, courts: draft.courts, players, rounds: [], createdAt: Date.now(), ...(isLocal() ? {} : { owner: store.uid }) };
   replan(s, { includeCurrent: true });
-  rememberPlayers(names);
   document.activeElement?.blur();
   const id = newGameId();
   store.transact(`games/${id}`, cur => (cur ? undefined : s))
-    .then(() => { draft.names = []; openGame(id); tab = 'live'; render(true); window.scrollTo(0, 0); toast('Game on!'); push.nudge(id); })
+    .then(() => { draft.names = []; addHint = null; openGame(id); tab = 'live'; render(true); window.scrollTo(0, 0); toast('Game on!'); push.nudge(id); })
     .catch(e => { console.error(e); toast('Could not save. Check your connection.'); });
 }
 
@@ -873,7 +826,7 @@ document.addEventListener('click', e => {
   const t = e.target.closest('button, [data-score]');
   if (!t) { if (e.target.id === 'scrim') closeSheet(); return; }
   const d = t.dataset;
-  if (d.tab) { tab = d.tab; window.scrollTo(0, 0); render(true); return; }
+  if (d.tab) { tab = d.tab; lateHint = null; window.scrollTo(0, 0); render(true); return; }
   if (d.go) { tab = d.go; window.scrollTo(0, 0); render(true); return; }
   if (d.loc) { draft.location = d.loc; return render(); }
   if (d.courtDel) {
@@ -886,7 +839,7 @@ document.addEventListener('click', e => {
     return render(true);
   }
   if (d.courts) { draft.courts = +d.courts; return render(); }
-  if (d.del) { draft.names.splice(+d.del, 1); return render(); }
+  if (d.del) { draft.names.splice(+d.del, 1); addHint = null; return render(); }
   if (t.id === 'me-chip') return openSheet({ type: 'me' });
   if (d.me) { setMe(d.me); push.refresh(store, me, gameId); claimSelf(); renderSheet(); render(true); return; }
   if (d.allowAll !== undefined) return store.put(`access/${gameId}/allowAll`, access.allowAll === true ? null : true).catch(() => toast('Could not save. Check your connection.'));
@@ -896,21 +849,6 @@ document.addEventListener('click', e => {
     return store.update(`access/${gameId}`, { [`claims/${pid}`]: null, ...(uid ? { [`phones/${uid}`]: null, [`blocked/${uid}`]: true } : {}) })
       .then(() => toast(`Unlinked. The next phone that picks ${name(pid)} gets it.`)).catch(() => toast('Could not save. Check your connection.'));
   }
-  if (d.pick) {
-    const i = draft.names.findIndex(x => x.toLowerCase() === d.pick.toLowerCase());
-    if (i === -1) draft.names.push(d.pick); else draft.names.splice(i, 1);
-    return render();
-  }
-  if (d.unroster) {
-    const p = roster[d.unroster];
-    if (!p) return;
-    delete roster[d.unroster];
-    draft.names = draft.names.filter(x => x.toLowerCase() !== p.name.toLowerCase());
-    store.put(`roster/${d.unroster}`, null).catch(() => {});
-    toast(`${p.name} removed from regulars`);
-    return render();
-  }
-  if (d.late) return lateAdd([d.late]);
   if (d.theme) { setTheme(d.theme); renderSheet(); return; }
   if (t.id === 'bell') return bellTap();
   if (d.open) { openGame(d.open); tab = 'live'; window.scrollTo(0, 0); return render(true); }
@@ -944,13 +882,7 @@ document.addEventListener('click', e => {
     case 'reshuffle-current': return mutate(s => (s ? replan(s, { includeCurrent: true }) : undefined), 'Round reshuffled');
     case 'end': return openSheet({ type: 'confirm-end' });
     case 'who': sheetState = null; return openSheet({ type: 'me' });
-    case 'all-in': {
-      const have = new Set(draft.names.map(x => x.toLowerCase()));
-      draft.names.push(...rosterList().map(p => p.name).filter(x => !have.has(x.toLowerCase())));
-      return render();
-    }
-    case 'none-in': draft.names = []; return render();
-    case 'roster-edit': rosterEdit = !rosterEdit; return render();
+    case 'none-in': draft.names = []; addHint = null; return render();
     case 'court-edit': courtEdit = !courtEdit; return render(true);
     case 'alerts-on': return enableAlerts();
     case 'alerts-off': return runAlert(async () => { await push.disable(store); toast('Alerts turned off on this phone'); });
@@ -1029,12 +961,16 @@ document.addEventListener('submit', e => {
   const f = e.target, kind = f.dataset.form;
   const input = f.querySelector('input'), raw = input.value;
   if (kind === 'draft-add') {
-    const known = Object.fromEntries(rosterList().map(p => [p.name.toLowerCase(), p.name]));
-    const add = splitNames(raw).map(n => known[n.toLowerCase()] || n).filter(n => !draft.names.some(x => x.toLowerCase() === n.toLowerCase()));
-    draft.names.push(...add);
-    input.value = '';
+    // A name that's already on the list is held back, left in the box so a last initial can be added.
+    let dupe = null;
+    for (const n of splitNames(raw)) {
+      const have = draft.names.find(x => sameName(x, n));
+      if (have) dupe = dupe || have; else draft.names.push(n);
+    }
+    addHint = dupe;
     render(true);
-    $('#add-name')?.focus();
+    const box = $('#add-name');
+    if (box) { box.value = dupe ? dupe + ' ' : ''; box.focus(); }
   } else if (kind === 'court-add') {
     input.value = '';
     addCourt(raw);
@@ -1043,20 +979,29 @@ document.addEventListener('submit', e => {
   } else if (kind === 'me') {
     if (raw.trim()) { setMe(raw); push.refresh(store, me, gameId); claimSelf(); closeSheet(); render(true); }
   } else if (kind === 'late-add') {
-    const add = splitNames(raw);
-    input.value = ''; input.blur();
-    if (!add.length) return;
-    lateAdd(add);
+    const add = [], back = [];
+    let dupe = null;
+    for (const n of splitNames(raw)) {
+      const pid = playerByName(n);
+      if (add.some(x => sameName(x, n))) dupe = dupe || add.find(x => sameName(x, n));
+      else if (!pid) add.push(n);
+      else if (S.players[pid].active) dupe = dupe || S.players[pid].name;
+      else back.push(n); // someone who left is coming back: same player, not a new one
+    }
+    lateHint = dupe;
+    if (add.length || back.length) lateAdd([...add, ...back]);
+    render(true);
+    const box = $('#late-name');
+    if (box) { box.value = dupe ? dupe + ' ' : ''; if (dupe) box.focus(); else box.blur(); }
   }
 });
 
 function lateAdd(add) {
-    rememberPlayers(add);
     mutate(s => {
       if (!s) return;
       let order = Object.keys(s.players).length;
       for (const n of add) {
-        const existing = Object.values(s.players).find(p => p.name.toLowerCase() === n.toLowerCase());
+        const existing = Object.values(s.players).find(p => sameName(p.name, n));
         if (existing) existing.active = true; else s.players[uid() + order] = { name: n, active: true, order: order++ };
       }
       return replan(s, { includeCurrent: !anyScore(s.rounds) });
@@ -1137,11 +1082,10 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
 (async function boot() {
   renderBell();
   store = await createStore();
+  try { localStorage.removeItem('dinkduck.roster'); localStorage.removeItem('dinkduck.groups'); } catch {} // old saved-names list (this device only mode)
   const sync = $('#sync');
   store.onConnection(on => { sync.className = 'dot ' + (store.mode === 'local' ? '' : on ? 'on' : 'off'); sync.title = store.mode === 'local' ? 'This device only' : on ? 'Live' : 'Offline'; });
   store.watch('games', v => { games = v || {}; cleanupOldGames(); if (!S || tab === 'live') render(); });
-  store.watch('roster', v => { roster = v || {}; render(); });
-  store.watch('groups', v => foldGroupsIntoRoster(v));
   // A ?game= link wins; otherwise reopen the game this phone followed earlier today.
   const params = new URL(location.href).searchParams;
   const fromUrl = params.get('game');
