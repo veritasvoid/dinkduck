@@ -85,6 +85,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--acc); outli
 .muted { color: var(--muted); }
 .caps { font-size: 13px; font-weight: 700; color: var(--muted); }
 
+/* The logo comes in two versions, one per theme */
+:root[data-theme="dark"] .on-light, :root:not([data-theme="dark"]) .on-dark { display: none !important; }
+
 /* Top bar */
 .top { position: relative; z-index: 10; background: var(--paper); padding-top: var(--safe-t); }
 .top .wrap { display: flex; align-items: center; gap: 8px; min-height: 88px; padding-top: 10px; }
