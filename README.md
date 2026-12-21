@@ -65,6 +65,19 @@ How it works: when someone saves a score or starts a game, the app pings the Wor
 The Worker reads that game, and alerts only players in it whose court or sit-out changed. Calling it
 twice does nothing extra. The bell mutes alerts on that phone until it's tapped again.
 
+### No sound on alerts
+
+"Send me a test alert" goes out from the Worker about 10 seconds after the tap, so lock the phone
+first. Phones often play an alert more quietly, or not at all, while you're looking at the app.
+If a locked phone still shows the banner with no sound:
+- **iPhone:** Settings > Notifications > Dink&Duck > turn on Sounds (and Lock Screen / Banners).
+  Web apps on iPhone get their own entry there, and Sounds can be off even when everything else is on.
+  iPhones don't vibrate for web app alerts apart from the system's own alert buzz, and the app can't
+  pick a sound.
+- **Android:** long-press the alert > Settings (or Settings > Apps > Dink&Duck or Chrome >
+  Notifications) and set the category to "Alerting"/"Default", not "Silent". On Android 15+, also
+  check Settings > Notifications > Notification cooldown, which softens repeat alerts from one app.
+
 ## Hosting (GitHub Pages)
 
 Push these files to the root of a public repo, then Settings > Pages > Deploy from branch > `main` / root.

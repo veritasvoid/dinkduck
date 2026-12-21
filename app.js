@@ -1,6 +1,6 @@
 import { planRounds } from './scheduler.js?v=11';
 import { createStore } from './store.js?v=10';
-import * as push from './push.js?v=10';
+import * as push from './push.js?v=12';
 
 // ---------- Constants ----------
 const TZ = 'America/Phoenix';
@@ -669,7 +669,7 @@ function alertsBlock() {
   return head + `<p class="xs muted" style="margin:0 0 12px">${muted ? 'Muted on this phone until you turn them back on. The bell up top does the same.' : `You'll get a buzz when ${me ? esc(me) + ' is' : "you're"} up or sitting. Tap the bell up top to mute.`}</p>
     <div class="stack">
       <button class="btn ${muted ? 'green' : 'plain'}" data-act="alerts-mute">${muted ? 'Unmute alerts' : 'Mute alerts'}</button>
-      ${push.workerReady() ? '<button class="btn plain" data-act="alerts-test">Send me a test alert</button>' : '<p class="xs muted" style="margin:0 4px">Alerts start once the organizer finishes the push setup.</p>'}
+      ${push.workerReady() ? '<button class="btn plain" data-act="alerts-test">Send me a test alert</button><p class="xs muted" style="margin:0 4px">It arrives about 10 seconds later, so lock your phone first to hear it the way you will on court.</p>' : '<p class="xs muted" style="margin:0 4px">Alerts start once the organizer finishes the push setup.</p>'}
       <button class="btn soft" data-act="alerts-off">Turn off alerts on this phone</button>
     </div>`;
 }
@@ -770,7 +770,10 @@ document.addEventListener('click', e => {
     case 'alerts-on': return enableAlerts();
     case 'alerts-off': return runAlert(async () => { await push.disable(store); toast('Alerts turned off on this phone'); });
     case 'alerts-mute': return runAlert(async () => { await push.setMuted(store, alertStatus !== 'muted'); toast(alertStatus === 'muted' ? 'Alerts back on' : 'Alerts muted on this phone'); });
-    case 'alerts-test': return runAlert(async () => { toast((await push.sendTest()) ? 'Test alert sent' : 'Could not send a test alert'); });
+    case 'alerts-test': return runAlert(async () => {
+      const r = await push.sendTest(10);
+      toast(!r.ok ? 'Could not send a test alert' : r.delayed ? 'Lock your phone now. Test alert in about 10 seconds' : 'Test alert sent');
+    });
     case 'restart': closeSheet(); return mutate(s => {
       if (!s) return;
       s.rounds = [];
