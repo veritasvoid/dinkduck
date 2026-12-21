@@ -515,7 +515,8 @@ body.nogame nav.tabs { display: none; }
 /* Engraved: a dark edge at the top left, a lit one at the bottom right */
 .brand.big { font-size: 44px; line-height: 1.1; color: #33363b; text-shadow: 1px 1.5px 0 #fff, -1px -1px 1px rgba(0, 0, 0, 0.45); }
 .brand.big span { text-shadow: 1px 1.5px 0 #fff, -1px -1px 1px rgba(90, 30, 0, 0.75); }
-.home-hero .dedication { margin: 18px 0 0; padding: 11px 14px; border-radius: 22px; box-shadow: var(--press-sm); font-size: 14px; line-height: 1.4; font-style: italic; color: var(--muted); }
+/* Always two rows tall, so the page doesn't jump when the line changes (lines.js) */
+.home-hero .dedication { display: grid !important; place-items: center; min-height: calc(2.8em + 22px) !important; text-wrap: balance; margin: 18px 0 0; padding: 11px 14px; border-radius: 22px; box-shadow: var(--press-sm); font-size: 14px; line-height: 1.4; font-style: italic; color: var(--muted); }
 /* White barely shows on charcoal, so at night the lit edge is the logo's orange (peach on the orange &) */
 [data-theme="dark"] .home-hero { --badge-cast: rgba(0, 0, 0, 0.95); background-image: linear-gradient(155deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.025) 45%, rgba(0, 0, 0, 0.16)); }
 [data-theme="dark"] .brand.big { color: #dfe1e5; text-shadow: 1px 1px 0 var(--acc), 1.5px 2px 0 var(--acc), -1.5px -2px 1px #000; }

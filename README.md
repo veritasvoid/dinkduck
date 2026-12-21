@@ -1,6 +1,7 @@
 # Dink&Duck
 
-Popcorn-style pickleball round robin for the crew. Dedicated to anyone who can lose points to inanimate objects.
+Popcorn-style pickleball round robin for the crew. Dedicated to anyone who has lost points to inanimate objects.
+The line under the name on the home screen changes every 15 minutes; edit the list in `lines.js`.
 
 - Home screen: the logo, one "Start a game" button and today's live games in a compact list. "Start a game"
   opens a page with your groups (who's in each and when it last played), a one-off game, and a link to add a
