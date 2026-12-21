@@ -3,6 +3,7 @@
 //   watch(path, cb) -> unsubscribe     live value (null when missing)
 //   put(path, value)                   set or delete (null)
 //   transact(path, fn)                 fn(current) returns the new value, or undefined to leave it
+//   update(path, { 'a/b': v, ... })    several children at once (all or nothing)
 //   uid                                this phone's anonymous sign-in id ('local' on this device only, null if sign-in failed)
 import { FIREBASE_CONFIG } from './config.js?v=10';
 
@@ -40,6 +41,7 @@ async function firebaseStore(cfg) {
     watch(path, cb) { return fb.onValue(ref(path), s => cb(s.val()), e => { console.warn('watch failed', path, e); cb(null); }); },
     async put(path, value) { await fb.set(ref(path), value); },
     async transact(path, fn) { await fb.runTransaction(ref(path), cur => fn(cur ?? null)); },
+    async update(path, values) { await fb.update(ref(path), values); },
   };
 }
 
@@ -82,5 +84,6 @@ function localStore() {
       const next = fn(structuredClone(getIn(readTop(top), rest)));
       if (next !== undefined) putIn(path, next);
     },
+    async update(path, values) { for (const [k, v] of Object.entries(values)) putIn(path + '/' + k, v); },
   };
 }
