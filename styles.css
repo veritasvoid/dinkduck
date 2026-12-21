@@ -104,7 +104,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--acc); outli
 .top .spacer { flex: 1; }
 .dedication { margin: 0 auto; padding-top: 6px; padding-bottom: 8px; min-height: 0 !important; display: block !important; font-size: 13px; font-style: italic; color: var(--muted); }
 
-main { padding: 16px 0 calc(120px + var(--safe-b)); }
+/* Room at the bottom = the height of whatever bar floats over the page (measured in app.js), plus a gap,
+   so the last row can always scroll clear of the buttons. */
+main { padding: 16px 0 calc(var(--bar-h, calc(120px + var(--safe-b))) + 24px); }
 section + section { margin-top: 32px; }
 .sec-h { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 4px 14px; }
 
@@ -420,7 +422,6 @@ li:not(.in) .pick .nm { color: var(--muted); }
 /* ---------- My groups ---------- */
 /* Before a game (Who's here, a group's page) the tabs step aside, so there's nothing to tap by mistake. */
 body.focus nav.tabs { display: none; }
-body.focus main { padding-bottom: calc(170px + var(--safe-b)); }
 .topbar { display: flex; justify-content: space-between; align-items: center; margin: 0 -12px 4px; }
 .back { min-height: 48px; padding: 0 12px; font-size: 17px; font-weight: 700; color: var(--red); border-radius: 24px; }
 .back:active { box-shadow: var(--press-sm); }
@@ -476,7 +477,6 @@ body.focus main { padding-bottom: calc(170px + var(--safe-b)); }
 body.home header.top { display: none; }
 body.home main { padding-top: calc(8px + var(--safe-t)); }
 body.nogame nav.tabs { display: none; }
-body.nogame main { padding-bottom: calc(40px + var(--safe-b)); }
 .home-top { display: flex; justify-content: flex-end; margin: 4px 0 -8px; }
 .set-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; max-width: 180px; color: var(--ink); }
 .set-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
