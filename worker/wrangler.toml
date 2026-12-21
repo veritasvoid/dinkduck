@@ -1,0 +1,10 @@
+# Optional: deploy from a terminal with `npx wrangler deploy` instead of the dashboard.
+# Secrets: npx wrangler secret put VAPID_PUBLIC_KEY (and VAPID_PRIVATE_KEY, FIREBASE_SERVICE_ACCOUNT)
+name = "dinkduck-push"
+main = "push-worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+FIREBASE_DB_URL = "https://dinkduck-34cfa-default-rtdb.firebaseio.com"
+VAPID_SUBJECT = "https://veritasvoid.github.io/dinkduck/"
+APP_ORIGIN = "https://veritasvoid.github.io"
