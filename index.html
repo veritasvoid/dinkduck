@@ -18,11 +18,19 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,800&family=Inter:wght@400;500;600;700;800&display=swap">
-  <link rel="stylesheet" href="styles.css?v=29">
+  <link rel="stylesheet" href="styles.css?v=30">
   <!-- Sets the theme before first paint so dark mode doesn't flash light. -->
   <script src="theme.js?v=14"></script>
 </head>
-<body>
+<body class="home nogame">
+  <!-- Reopening today's game? Then app.js goes to the courts, so keep the home screen below out of sight. -->
+  <script>
+    try {
+      var g = JSON.parse(localStorage.getItem('dinkduck.game') || 'null');
+      var day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Phoenix', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+      if (/[?&]game=/.test(location.search) || (g && g.day === day)) document.documentElement.dataset.boot = 'game';
+    } catch (e) {}
+  </script>
   <header class="top">
     <div class="wrap">
       <img src="icons/logo-256.png" alt="Dink&amp;Duck logo">
@@ -35,7 +43,15 @@
       <button class="chip ghost" id="me-chip">Who are you?</button>
     </div>
   </header>
-  <main><div class="wrap" id="view"></div></main>
+  <main><div class="wrap" id="view">
+  <!-- Shown from the first moment, before app.js runs. app.js reuses this same block on the home screen. -->
+  <div class="home-top"></div>
+  <div class="home-hero">
+    <div class="coin"><img decoding="sync" src="icons/logo-512.png" alt="Dink&amp;Duck logo" onerror="this.onerror=null;this.src='icons/logo-256.png'"></div>
+    <div class="brand big">Dink<span>&amp;</span>Duck</div>
+    <p class="dedication">Dedicated to the only guy who can lose points to inanimate objects, Greg.</p>
+  </div>
+  </div></main>
   <nav class="tabs" aria-label="Sections">
     <div class="wrap">
       <button data-tab="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>Home</button>
@@ -47,6 +63,6 @@
   <div class="scrim" id="scrim" hidden></div>
   <div class="sheet" id="sheet" role="dialog" aria-modal="true" hidden></div>
   <div class="toast" id="toast" role="status"></div>
-  <script type="module" src="app.js?v=32"></script>
+  <script type="module" src="app.js?v=33"></script>
 </body>
 </html>

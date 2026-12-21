@@ -405,10 +405,11 @@ function render(force = false) {
   if (!gameId) tab = 'home';
   document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   const n = todaysGames().length;
-  $('#where').textContent = S ? gameTitle(S) : n ? `${n} game${n === 1 ? '' : 's'} today` : 'No game yet today';
+  $('#where').textContent = S ? gameTitle(S) : gameId ? 'Loading…' : n ? `${n} game${n === 1 ? '' : 's'} today` : 'No game yet today';
   const meChip = $('#me-chip');
   meChip.innerHTML = `${GEAR}<span>${me ? esc(me) : 'Settings'}</span>`;
   meChip.classList.toggle('sel', !!me);
+  delete document.documentElement.dataset.boot;
   const v = $('#view');
   if (screen && S && tab !== 'home') screen = null;
   document.body.classList.toggle('focus', !!screen);
@@ -527,6 +528,9 @@ function daylightCard() {
     <div class="day-h xs muted"><span>Sunrise ${hm(s.rise)}</span><span>Sunset ${hm(s.set)}</span></div></section>`;
 }
 
+// The logo, name and dedication live in index.html so they show before this file has loaded.
+const HOME_HERO = document.querySelector('.home-hero').outerHTML;
+
 // Home: the logo, one Start a game button, then any games running today, your groups as quick-start
 // chips and today's daylight.
 function viewHome() {
@@ -541,11 +545,7 @@ function viewHome() {
   </section>` : '';
   return `
   <div class="home-top"><button class="chip ghost set-chip" data-act="who" aria-label="Settings">${GEAR}<span>${me ? esc(me) : 'Settings'}</span></button></div>
-  <div class="home-hero">
-    <div class="coin"><img src="icons/logo-512.png" alt="Dink&amp;Duck logo" onerror="this.onerror=null;this.src='icons/logo-256.png'"></div>
-    <div class="brand big">Dink<span>&amp;</span>Duck</div>
-    <p class="dedication">Dedicated to the only guy who can lose points to inanimate objects, Greg.</p>
-  </div>
+  ${HOME_HERO}
   <button class="btn home-go" data-act="start-page">${PLAY}Start a game</button>
   ${live}
   ${chips}
@@ -1775,11 +1775,6 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
 // ---------- Boot ----------
 (async function boot() {
   renderBell();
-  store = await createStore();
-  try { localStorage.removeItem('dinkduck.roster'); localStorage.removeItem('dinkduck.groups'); } catch {} // old saved-names list (this device only mode)
-  const sync = $('#sync');
-  store.onConnection(on => { sync.className = 'dot ' + (store.mode === 'local' ? '' : on ? 'on' : 'off'); sync.title = store.mode === 'local' ? 'This device only' : on ? 'Live' : 'Offline'; });
-  store.watch('games', v => { games = v || {}; cleanupOldGames(); if (!S || tab === 'live' || tab === 'home') render(); });
   // A ?game= link wins; otherwise reopen the game this phone followed earlier today.
   const params = new URL(location.href).searchParams;
   const fromUrl = params.get('game');
@@ -1788,6 +1783,15 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
   let last = null;
   try { last = JSON.parse(localStorage.getItem(GAME_KEY) || 'null'); } catch {}
   const start = fromUrl && /^[\w-]{4,40}$/.test(fromUrl) ? fromUrl : last && last.day === today() ? last.id : null;
+  // Draw the screen we're heading for now, not after the connection is set up. Taps wait for the store.
+  if (start && !groupFromUrl) { gameId = start; tab = 'live'; }
+  document.body.inert = true;
+  render();
+  try { store = await createStore(); } finally { document.body.inert = false; }
+  try { localStorage.removeItem('dinkduck.roster'); localStorage.removeItem('dinkduck.groups'); } catch {} // old saved-names list (this device only mode)
+  const sync = $('#sync');
+  store.onConnection(on => { sync.className = 'dot ' + (store.mode === 'local' ? '' : on ? 'on' : 'off'); sync.title = store.mode === 'local' ? 'This device only' : on ? 'Live' : 'Offline'; });
+  store.watch('games', v => { games = v || {}; cleanupOldGames(); if (!S || tab === 'live' || tab === 'home') render(); });
   openGame(groupFromUrl ? null : start);
   if (gameId) tab = 'live';
   render();
