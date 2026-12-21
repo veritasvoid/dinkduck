@@ -2,6 +2,8 @@
 
 Popcorn-style pickleball round robin for the crew. Dedicated to Greg, the only guy who can lose a point to the net.
 
+- Your own courts: each phone keeps its own list of places it plays at (add, rename, remove on the
+  setup screen under Location > Edit list), so a crew in another city never sees ours
 - Several games at once: the home screen lists every game running today (location, players, round);
   tap one to follow it or start your own. A `?game=<id>` link (Share link button) jumps straight in
 - Live rounds, upcoming matchups, sit-outs and scores on everyone's phone
@@ -35,7 +37,7 @@ Plain static files, no build step. `scheduler.js` is the rotation logic, `app.js
 
 Without a config the app runs on one device only, which is handy for trying it out.
 
-Whenever `database.rules.json` changes (it did for multiple games, regulars and alerts), paste it into
+Whenever `database.rules.json` changes (it did for multiple games, regulars, alerts and custom courts), paste it into
 the Rules tab again and publish.
 
 ## Push alerts setup (Cloudflare Worker, free)
