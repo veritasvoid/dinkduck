@@ -203,16 +203,16 @@ label.caps { display: block; margin: 0 4px 10px; }
 .toggle { min-height: 36px; padding: 0 14px; border-radius: 999px; font-size: 13px; font-weight: 700; background: var(--paper); color: var(--green-dk); box-shadow: var(--raise-sm); }
 .toggle.off { color: var(--muted); box-shadow: var(--press-sm); }
 /* The organizer's "Let everyone edit" switch: pressed-in track, orange knob when on */
-.toggle[data-allow-all] {
+.toggle[data-allow-all], .toggle.sw {
   position: relative; flex: none; width: 64px; height: 36px; min-height: 36px; padding: 0;
   font-size: 0; color: transparent; box-shadow: var(--press-sm);
 }
-.toggle[data-allow-all]::after {
+.toggle[data-allow-all]::after, .toggle.sw::after {
   content: ''; position: absolute; top: 5px; left: 5px; width: 26px; height: 26px; border-radius: 50%;
   background: var(--paper); box-shadow: 2px 2px 5px var(--lo), -1px -1px 3px var(--hi);
   transition: transform 0.18s ease, background 0.18s ease;
 }
-.toggle[data-allow-all]:not(.off)::after { transform: translateX(28px); background: var(--acc); }
+.toggle[data-allow-all]:not(.off)::after, .toggle.sw:not(.off)::after { transform: translateX(28px); background: var(--acc); }
 
 .stepper { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .stepper button { width: 56px; height: 56px; border-radius: 50%; background: var(--paper); box-shadow: var(--raise-sm); font-size: 24px; font-weight: 700; }
@@ -391,7 +391,7 @@ li:not(.in) .pick .nm { color: var(--muted); }
 .lobby-game { display: block; width: 100%; text-align: left; padding: 20px 24px; position: relative; transition: transform 0.15s ease, box-shadow 0.15s ease; }
 .lobby-game:active { transform: scale(0.99); box-shadow: var(--press); }
 .lg-top { display: flex; justify-content: space-between; align-items: center; }
-.lg-meta { display: flex; gap: 16px; margin-top: 8px; color: var(--muted); }
+.lg-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; color: var(--muted); }
 .lg-meta b { color: var(--ink); }
 .lg-names { margin-top: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lg-you { position: absolute; right: 20px; top: 56px; }
@@ -407,6 +407,53 @@ li:not(.in) .pick .nm { color: var(--muted); }
 .allow-row { padding: 16px 18px 16px 20px; }
 .allow-row .set-h { align-items: center; }
 .allow-row .set-h .b { white-space: normal; font-weight: 700; font-size: 15px; }
+
+/* ---------- My groups ---------- */
+/* Before a game (Who's here, a group's page) the tabs step aside, so there's nothing to tap by mistake. */
+body.focus nav.tabs { display: none; }
+body.focus main { padding-bottom: calc(170px + var(--safe-b)); }
+.topbar { display: flex; justify-content: space-between; align-items: center; margin: 0 -12px 4px; }
+.back { min-height: 48px; padding: 0 12px; font-size: 17px; font-weight: 700; color: var(--red); border-radius: 24px; }
+.back:active { box-shadow: var(--press-sm); }
+.hero.tight { padding-top: 4px; }
+.grp { display: flex; align-items: center; gap: 16px; width: 100%; text-align: left; padding: 20px 20px 20px 24px; transition: transform 0.15s ease, box-shadow 0.15s ease; }
+.grp:active { transform: scale(0.99); box-shadow: var(--press); }
+.grp .t { flex: 1; min-width: 0; }
+.grp .t .lg { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grp .t .muted { display: block; margin-top: 4px; font-size: 15px; }
+.go { width: 52px; height: 52px; flex: none; border-radius: 50%; background: var(--acc); display: grid; place-items: center; box-shadow: var(--raise-sm); }
+.go svg { width: 24px; height: 24px; fill: none; stroke: #15171a; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.btn.add-green { color: var(--green-dk); }
+.field .btn.add-green { min-width: 96px; }
+.place-h { margin: 22px 4px 12px; }
+.sec-h + .place-h { margin-top: 0; }
+.caps.game-name { font-size: 15px; color: var(--ink); }
+.sum { padding: 4px 20px; }
+.sum-row { display: flex; align-items: center; gap: 12px; min-height: 64px; }
+.sum-row + .sum-row { border-top: 1px solid var(--line); }
+.sum-k { width: 92px; flex: none; color: var(--muted); font-size: 15px; font-weight: 600; }
+.sum-v { flex: 1; min-width: 0; font-weight: 700; font-size: 17px; }
+.sum-in { flex: 1; min-width: 0; min-height: 48px; border: 0; border-radius: 16px; background: var(--paper); box-shadow: var(--press-sm); padding: 0 14px; font-size: 17px; font-weight: 700; color: var(--ink); outline: none; }
+.sum-in:focus { box-shadow: var(--press-sm), 0 0 0 2px var(--acc); }
+.linkbtn { min-height: 44px; padding: 0 10px; margin-right: -10px; font-weight: 700; font-size: 15px; color: var(--red); border-radius: 14px; }
+.linkbtn:active { box-shadow: var(--press-sm); }
+.place-pick { padding: 16px 0 20px; border-top: 1px solid var(--line); }
+.here-list li[hidden] { display: none; }
+.here-list .pick { min-height: 68px; }
+.here-list .tick { width: 34px; height: 34px; border-radius: 11px; }
+.here-list .tick svg { width: 20px; height: 20px; }
+.here-list .pick .nm { font-size: 19px; }
+.here-list li:not(.in) .pick .nm { color: var(--ink); }
+.startbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; padding: 30px 0 calc(14px + var(--safe-b));
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--paper) 0%, transparent), var(--paper) 40%); }
+.startbar .btn { min-height: 62px; font-size: 19px; }
+.startbar p { text-align: center; margin: 8px 0 0; font-size: 14px; }
+.chip.big { min-height: 52px; padding: 0 20px; font-size: 17px; }
+.rm { min-height: 44px; padding: 0 12px; margin-right: -8px; font-weight: 700; font-size: 15px; color: var(--red); border-radius: 14px; }
+.rm:active { box-shadow: var(--press-sm); }
+.grp-list .nm { font-size: 18px; }
+.sw-row { margin: 18px 4px 20px; }
+.sw-row .b { white-space: normal; line-height: 1.35; }
 
 /* Small phones: keep the header on one line */
 @media (max-width: 374px) {

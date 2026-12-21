@@ -12,6 +12,13 @@ Popcorn-style pickleball round robin for the crew. Dedicated to Greg, the only g
 - 1 to 4 courts. Fair rotation: sit-outs spread evenly, no repeat partners when possible, opponents balanced
   (9 players on 2 courts over 9 rounds gets the perfect schedule)
 - Late arrivals and early leavers re-plan only the rounds that haven't started
+- My groups: each organizer keeps their own groups on their phone (Barney Farms, Greg's Frontier crew...).
+  Tap a group on the home screen, tick who's here, Start. A group remembers its usual place and courts and who
+  played last. Newcomers can be added on the spot, and the rest of the group shows as one-tap late arrivals.
+  "Send a copy to a helper" shares a link that adds the group to another phone (or paste it under
+  "Add a group someone sent you", e.g. into the home screen app on iPhone). Groups never go to the database.
+- Game names: each game has a name (the group's, with the organizer's name added if that's taken today), so
+  several games at the same place are easy to tell apart. Today's games are listed under their place
 - Games to 11, win by 2
 - Standings for the day: record, win %, point diff, top performer, hot streak, biggest win
 - Fun badges on the standings (Undefeated, Comeback Kid, Giant Slayer, Overtime Hero, ...)

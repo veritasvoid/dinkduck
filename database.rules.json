@@ -60,6 +60,12 @@
           "group": {
             ".validate": "newData.isString() && newData.val().length <= 40"
           },
+          "name": {
+            ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 40"
+          },
+          "host": {
+            ".validate": "newData.isString() && newData.val().length <= 30"
+          },
           "owner": {
             ".validate": "newData.isString() && newData.val().length <= 128 && (!data.exists() || newData.val() == data.val())"
           }
