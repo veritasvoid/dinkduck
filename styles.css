@@ -482,11 +482,35 @@ body.nogame nav.tabs { display: none; }
 .set-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .set-chip svg { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--acc); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .home-hero { text-align: center; padding: 0 8px 4px; }
-.home-hero .dish { width: 156px; height: 156px; margin: 0 auto 18px; display: block; padding: 10px; border-radius: 50%; background: var(--paper); box-shadow: 12px 12px 28px var(--lo), -12px -12px 28px var(--hi); }
+.home-hero .dish { width: 120px; height: 120px; margin: 0 auto 16px; display: block; padding: 10px; border-radius: 50%; background: var(--paper); box-shadow: 12px 12px 28px var(--lo), -12px -12px 28px var(--hi); }
 .brand.big { font-size: 34px; }
 .home-hero .dedication { margin: 10px auto 0; max-width: 320px; font-size: 14px; line-height: 1.4; font-style: italic; color: var(--muted); }
-.where.center { justify-content: center; margin-top: 12px; font-size: 15px; }
-.home-start { margin-top: 24px; }
+.home-go { margin-top: 28px; min-height: 62px; border-radius: 31px; font-size: 19px; }
+.home-go svg, .gcard .go svg { width: 22px; height: 22px; fill: var(--on-acc); stroke: var(--on-acc); stroke-width: 1.5; stroke-linejoin: round; }
+.home-last { text-align: center; margin: 12px 0 0; }
+.home-last b { color: var(--ink); }
+.home-live { margin-top: 32px; }
+.live-h { display: inline-flex; align-items: center; gap: 8px; }
+
+/* Start a game: a card per group, then the one-off game, then a quiet link for shared groups */
+.center-h { align-items: center; }
+.center-h .chip.add { min-height: 36px; padding: 0 14px; font-size: 13px; }
+.gcards { display: flex; flex-direction: column; gap: 16px; }
+.gcard { display: flex; flex-direction: column; gap: 12px; width: 100%; padding: 16px 16px 16px 20px; text-align: left; }
+.gcard:active { box-shadow: var(--press-sm); }
+.gcard-top { display: flex; align-items: center; gap: 12px; }
+.gcard .t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.gcard .t .xs { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gname { font-size: 20px; font-weight: 800; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gcard-who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.gcard-who .xs { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.avs { display: flex; flex: none; }
+.avs i { width: 26px; height: 26px; margin-left: -7px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 11px; font-weight: 800; color: #15171a; border: 2px solid var(--paper); }
+.avs i:first-child { margin-left: 0; }
+.gcard-empty { gap: 6px; }
+.row .ic { width: 42px; height: 42px; flex: none; border-radius: 14px; display: grid; place-items: center; box-shadow: var(--press-sm); color: var(--muted); }
+.row .ic svg, .shared-link svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.shared-link { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin: 20px 0 0; color: var(--muted); font-size: 14px; }
 .rows { overflow: hidden; padding: 4px 0; }
 .row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 68px; padding: 10px 16px 10px 20px; text-align: left; }
 .row + .row { border-top: 1px solid var(--line); }
@@ -500,7 +524,6 @@ body.nogame nav.tabs { display: none; }
 .go.sm svg { width: 20px; height: 20px; }
 .chev { width: 40px; height: 40px; flex: none; display: grid; place-items: center; }
 .chev svg { width: 20px; height: 20px; fill: none; stroke: var(--muted); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-.duo { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 18px; }
 .btn.sm { min-height: 48px; font-size: 15px; padding: 0 10px; }
 
 /* Home court: a house button next to each place in settings */

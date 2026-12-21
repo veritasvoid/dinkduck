@@ -2,8 +2,9 @@
 
 Popcorn-style pickleball round robin for the crew. Dedicated to Greg, the only guy who can lose a point to the net.
 
-- Home screen: the logo, then "Start a game" (tap a group, or a one-off game) and today's live games in a
-  compact list, all without scrolling. The Home tab at the bottom always comes back here; Courts is the live round
+- Home screen: the logo, one "Start a game" button and today's live games in a compact list. "Start a game"
+  opens a page with your groups (who's in each and when it last played), a one-off game, and a link to add a
+  shared group. The Home tab at the bottom always comes back here; Courts is the live round
 - My places: each phone keeps its own list of places it plays at (add, rename, remove in settings,
   the gear button with your name), so a crew in another city never sees ours. Tap the house next to a place to
   make it your **home court**: it fills in on its own for a new game or group, and you pick another place from
@@ -17,10 +18,10 @@ Popcorn-style pickleball round robin for the crew. Dedicated to Greg, the only g
   (9 players on 2 courts over 9 rounds gets the perfect schedule)
 - Late arrivals and early leavers re-plan only the rounds that haven't started
 - My groups: each organizer keeps their own groups on their phone (Barney Farms, Greg's Frontier crew...).
-  Tap a group on the home screen, tick who's here, Start. A group remembers its usual place and courts and who
+  Tap Start a game, then your group, tick who's here, Start. A group remembers its usual place and courts and who
   played last. Newcomers can be added on the spot, and the rest of the group shows as one-tap late arrivals.
   "Send a copy to a helper" shares a link that adds the group to another phone (or paste it under
-  "Add a group someone sent you", e.g. into the home screen app on iPhone). Groups never go to the database.
+  "Add a group someone shared with you", e.g. into the home screen app on iPhone). Groups never go to the database.
 - Game names: each game has a name (the group's, with the organizer's name added if that's taken today), so
   several games at the same place are easy to tell apart. Today's games are listed under their place
 - Games to 11, win by 2 by default. Setting up a game (or a group) you can switch it to win by 1; the organizer
