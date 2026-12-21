@@ -542,7 +542,7 @@ function viewHome() {
   return `
   <div class="home-top"><button class="chip ghost set-chip" data-act="who" aria-label="Settings">${GEAR}<span>${me ? esc(me) : 'Settings'}</span></button></div>
   <div class="home-hero">
-    <img class="dish" src="icons/logo-512.png" alt="Dink&amp;Duck logo">
+    <div class="coin"><img src="icons/logo-512.png" alt="Dink&amp;Duck logo"></div>
     <div class="brand big">Dink<span>&amp;</span>Duck</div>
     <p class="dedication">Dedicated to the only guy who can lose points to inanimate objects, Greg.</p>
   </div>

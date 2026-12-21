@@ -494,10 +494,28 @@ body.nogame nav.tabs { display: none; }
 .set-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; max-width: 180px; color: var(--ink); }
 .set-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .set-chip svg { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--acc); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.home-hero { text-align: center; padding: 0 8px 4px; }
-.home-hero .dish { width: 120px; height: 120px; margin: 0 auto 16px; display: block; padding: 10px; border-radius: 50%; background: var(--paper); box-shadow: 12px 12px 28px var(--lo), -12px -12px 28px var(--hi); }
-.brand.big { font-size: 34px; }
-.home-hero .dedication { margin: 10px auto 0; max-width: 320px; font-size: 14px; line-height: 1.4; font-style: italic; color: var(--muted); }
+/* A raised plaque: the logo is a thick badge standing off its top edge, the name is engraved into it,
+   and the dedication sits in a pressed-in groove. --badge-cast is the badge's shadow on the plaque. */
+.home-hero { --badge-cast: rgba(90, 84, 76, 0.55); display: flow-root; text-align: center; margin-top: 80px; padding: 0 16px 18px; border-radius: 32px; background-color: var(--paper); box-shadow: var(--raise); }
+.home-hero .coin { position: relative; width: 164px; height: 164px; margin: -74px auto 14px; }
+.home-hero .coin img {
+  display: block; width: 100%; height: 100%;
+  filter: drop-shadow(0 1px 0 #7fa02f) drop-shadow(0 1px 0 #6d8f25) drop-shadow(0 1px 0 #557019) drop-shadow(0 2px 0 #44590f) drop-shadow(5px 9px 8px var(--badge-cast));
+}
+/* Light catching the top of the badge */
+.home-hero .coin::after {
+  content: ''; position: absolute; left: 8px; top: 5px; width: 148px; height: 148px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(ellipse 75% 48% at 36% 12%, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.08) 62%, transparent 64%), radial-gradient(circle, transparent 62%, rgba(0, 0, 0, 0.28) 72%);
+}
+/* Engraved: a dark edge at the top left, a lit one at the bottom right */
+.brand.big { font-size: 44px; line-height: 1.1; color: #33363b; text-shadow: 1px 1.5px 0 #fff, -1px -1px 1px rgba(0, 0, 0, 0.45); }
+.brand.big span { text-shadow: 1px 1.5px 0 #fff, -1px -1px 1px rgba(90, 30, 0, 0.75); }
+.home-hero .dedication { margin: 18px 0 0; padding: 11px 14px; border-radius: 22px; box-shadow: var(--press-sm); font-size: 14px; line-height: 1.4; font-style: italic; color: var(--muted); }
+/* White barely shows on charcoal, so at night the lit edge is the logo's orange (peach on the orange &) */
+[data-theme="dark"] .home-hero { --badge-cast: rgba(0, 0, 0, 0.95); background-image: linear-gradient(155deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.025) 45%, rgba(0, 0, 0, 0.16)); }
+[data-theme="dark"] .brand.big { color: #dfe1e5; text-shadow: 1px 1px 0 var(--acc), 1.5px 2px 0 var(--acc), -1.5px -2px 1px #000; }
+[data-theme="dark"] .brand.big span { text-shadow: 1px 1px 0 #ffc09a, 1.5px 1.5px 0 #ffc09a, -1.5px -2px 1px #000; }
+@media (max-width: 374px) { .brand.big { font-size: 38px; } }
 .home-go { margin-top: 28px; min-height: 62px; border-radius: 31px; font-size: 19px; }
 .home-go svg, .gcard .go svg { width: 22px; height: 22px; fill: var(--on-acc); stroke: var(--on-acc); stroke-width: 1.5; stroke-linejoin: round; }
 .home-quick { margin-top: 28px; }
