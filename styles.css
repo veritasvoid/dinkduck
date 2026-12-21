@@ -568,3 +568,11 @@ body.nogame nav.tabs { display: none; }
 .nudge-p { margin: 4px 0 14px; }
 .nudge-b { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .nudge-b .btn { min-height: 48px; font-size: 15px; padding: 0 10px; }
+
+/* Game name: big, and glowing orange until it's filled in */
+.name-label { display: flex; align-items: center; gap: 10px; margin: 0 4px 10px; font-size: 18px; font-weight: 800; }
+.name-label .req { font-size: 12px; font-weight: 700; color: var(--red); padding: 2px 10px; border-radius: 999px; box-shadow: var(--press-sm); }
+.name-field:not(.need) .req { display: none; }
+.name-field input { font-size: 19px; font-weight: 700; }
+.name-field.need input { box-shadow: var(--press), 0 0 0 2px var(--acc); }
+.name-field input::placeholder { font-weight: 500; }
