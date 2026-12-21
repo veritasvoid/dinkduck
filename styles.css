@@ -487,8 +487,20 @@ body.nogame nav.tabs { display: none; }
 .home-hero .dedication { margin: 10px auto 0; max-width: 320px; font-size: 14px; line-height: 1.4; font-style: italic; color: var(--muted); }
 .home-go { margin-top: 28px; min-height: 62px; border-radius: 31px; font-size: 19px; }
 .home-go svg, .gcard .go svg { width: 22px; height: 22px; fill: var(--on-acc); stroke: var(--on-acc); stroke-width: 1.5; stroke-linejoin: round; }
-.home-last { text-align: center; margin: 12px 0 0; }
-.home-last b { color: var(--ink); }
+.home-quick { margin-top: 28px; }
+.quick-chips { display: flex; flex-wrap: wrap; gap: 12px; }
+.chip.quick { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; max-width: 100%; color: var(--ink); }
+.chip.quick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip.quick svg { width: 14px; height: 14px; flex: none; fill: var(--acc); stroke: var(--acc); stroke-width: 1.5; stroke-linejoin: round; }
+.home-cards { display: flex; flex-direction: column; gap: 16px; margin-top: 28px; }
+.home-cards > section + section { margin-top: 0; }
+.day-card, .greg-card { padding: 16px 18px; }
+.day-h { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.day-h b { color: var(--ink); }
+.day-sub { margin: 6px 0 0; }
+.sunbar { height: 8px; border-radius: 4px; box-shadow: var(--press-sm); margin: 12px 0 6px; overflow: hidden; }
+.sunbar i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--mustard), var(--acc)); }
+.greg-q { margin: 8px 0 0; font-size: 15px; line-height: 1.45; font-style: italic; }
 .home-live { margin-top: 32px; }
 .live-h { display: inline-flex; align-items: center; gap: 8px; }
 
@@ -550,3 +562,12 @@ body.nogame nav.tabs { display: none; }
 .seg.mini button { min-height: 36px; border-radius: 14px; font-size: 14px; }
 .round-tools .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; color: var(--ink); white-space: nowrap; }
 .round-tools svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* End the day: a button under the current round, and a nudge after each full rotation (organizer only) */
+.btn.end-day { margin-top: 24px; }
+.end-day + section { margin-top: 32px; }
+.nudge { padding: 18px 20px; margin: 4px 0 16px; }
+.nudge-h { font-size: 18px; }
+.nudge-p { margin: 4px 0 14px; }
+.nudge-b { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.nudge-b .btn { min-height: 48px; font-size: 15px; padding: 0 10px; }
