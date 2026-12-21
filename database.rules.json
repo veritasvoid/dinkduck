@@ -12,7 +12,7 @@
             ".validate": "newData.isString() && newData.val().length == 10"
           },
           "location": {
-            ".validate": "newData.val() == 'Barney Farms' || newData.val() == 'Frontier Family Park'"
+            ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 40"
           },
           "courts": {
             ".validate": "newData.val() == 1 || newData.val() == 2"

@@ -4,9 +4,10 @@ import * as push from './push.js?v=12';
 
 // ---------- Constants ----------
 const TZ = 'America/Phoenix';
-const LOCATIONS = ['Barney Farms', 'Frontier Family Park'];
 const ME_KEY = 'dinkduck.me'; // kept on this phone forever, survives the midnight reset
 const THEME_KEY = 'dinkduck.theme'; // 'auto' | 'light' | 'dark', per phone
+const COURTS_KEY = 'dinkduck.courts'; // the places this phone plays at, kept on the phone only
+const COURT_MAX = 40;
 const LOOKAHEAD = 3; // always keep at least this many upcoming rounds planned
 
 // ---------- Helpers ----------
@@ -45,7 +46,21 @@ let games = {};          // every game running today, for the home list
 let unwatchGame = null;
 const GAME_KEY = 'dinkduck.game'; // last game this phone followed, so reopening the app goes straight back
 let tab = 'live';
-let draft = { location: LOCATIONS[0], courts: 2, rounds: null, names: [] };
+// Courts (places) are per phone, so a crew in another city never sees ours. Phones that already
+// used the app before this list existed start with the two original places.
+let courts = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(COURTS_KEY) || 'null');
+    if (Array.isArray(saved)) return saved.filter(c => typeof c === 'string' && c.trim());
+    const usedBefore = localStorage.getItem(ME_KEY) || localStorage.getItem(GAME_KEY);
+    return usedBefore ? ['Barney Farms', 'Frontier Family Park'] : [];
+  } catch { return []; }
+})();
+const saveCourts = () => { try { localStorage.setItem(COURTS_KEY, JSON.stringify(courts)); } catch {} };
+const cleanCourt = n => String(n || '').trim().replace(/\s+/g, ' ').slice(0, COURT_MAX);
+const courtIndex = n => courts.findIndex(c => c.toLowerCase() === n.toLowerCase());
+let courtEdit = false;    // setup screen: rename / remove courts
+let draft = { location: courts[0] || '', courts: 2, rounds: null, names: [] };
 let sheetState = null;
 let pendingRender = false;
 let me = (() => { try { return localStorage.getItem(ME_KEY) || ''; } catch { return ''; } })();
@@ -475,8 +490,9 @@ function viewSetup() {
   return `
   <div class="hero"><div><div class="caps">New game day</div><div class="xl b" style="margin-top:8px">Set up</div></div></div>
   <section>
-    <label class="caps">Location</label>
-    <div class="seg">${LOCATIONS.map(l => `<button data-loc="${esc(l)}" class="${draft.location === l ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>
+    <div class="sec-h"><label class="caps" style="margin:0">Location</label>
+      ${courts.length ? `<span class="links"><button data-act="court-edit">${courtEdit ? 'Done' : 'Edit list'}</button></span>` : ''}</div>
+    ${viewCourts()}
   </section>
   <section>
     <label class="caps">Courts</label>
@@ -499,7 +515,40 @@ function viewSetup() {
     ${roster && Object.keys(roster).length ? '' : '<p class="xs muted" style="margin:8px 4px 0">Everyone you add is saved to your regulars list, so next time you just tick who showed up.</p>'}
   </section>
   <section><div class="note">Rounds keep coming, with everyone rotating in fairly, until you end the day. Games go to 11, win by 2.</div></section>
-  <section><button class="btn" data-act="start" ${n < 4 ? 'disabled' : ''}>Start game</button></section>`;
+  <section><button class="btn" data-act="start" ${n < 4 || !draft.location ? 'disabled' : ''}>Start game</button>
+    ${n >= 4 && !draft.location ? '<p class="xs muted" style="margin:8px 4px 0;text-align:center">Add where you\'re playing to start.</p>' : ''}</section>`;
+}
+
+// Location picker on the setup screen. Each phone keeps its own list of courts.
+function viewCourts() {
+  const addForm = ph => `<form class="field" data-form="court-add"${courts.length ? ' style="margin-top:12px"' : ''}><input id="add-court" name="c" maxlength="${COURT_MAX}" placeholder="${ph}" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button class="btn green" type="submit">Add</button></form>`;
+  if (!courts.length) return `${addForm('Add a court you play at')}
+    <p class="xs muted" style="margin:8px 4px 0">Like "Riverside Park" or "Rec center". Saved on this phone, so next time it's one tap.</p>`;
+  if (courtEdit) return `<div class="card roster"><ul class="plist">${courts.map((c, i) => `<li>
+      <input class="court-name" data-court-rename="${i}" value="${esc(c)}" maxlength="${COURT_MAX}" aria-label="Rename ${esc(c)}" autocomplete="off" autocapitalize="words" enterkeyhint="done">
+      <button class="x danger" data-court-del="${i}" aria-label="Remove ${esc(c)}">✕</button></li>`).join('')}</ul></div>
+    ${addForm('Add another court')}
+    <p class="xs muted" style="margin:8px 4px 0">Tap a name to rename it. These are saved on this phone only.</p>`;
+  return `<div class="seg${courts.length > 2 ? ' wrap' : ''}">${courts.map(l => `<button data-loc="${esc(l)}" class="${draft.location === l ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>`;
+}
+
+function addCourt(raw) {
+  const n = cleanCourt(raw);
+  if (!n) return;
+  const i = courtIndex(n);
+  if (i === -1) { courts.push(n); saveCourts(); }
+  draft.location = i === -1 ? n : courts[i];
+}
+
+function renameCourt(i, raw) {
+  const old = courts[i], n = cleanCourt(raw);
+  if (old == null) return;
+  if (!n || n === old) return render();
+  const j = courtIndex(n);
+  if (j !== -1 && j !== i) { toast(`${courts[j]} is already on the list`); return render(); }
+  courts[i] = n; saveCourts();
+  if (draft.location === old) draft.location = n;
+  render();
 }
 
 function viewPlayers() {
@@ -713,6 +762,15 @@ document.addEventListener('click', e => {
   if (d.tab) { tab = d.tab; window.scrollTo(0, 0); render(true); return; }
   if (d.go) { tab = d.go; window.scrollTo(0, 0); render(true); return; }
   if (d.loc) { draft.location = d.loc; return render(); }
+  if (d.courtDel) {
+    const [c] = courts.splice(+d.courtDel, 1);
+    if (c == null) return;
+    saveCourts();
+    if (draft.location === c) draft.location = courts[0] || '';
+    if (!courts.length) courtEdit = false;
+    toast(`${c} removed`);
+    return render(true);
+  }
   if (d.courts) { draft.courts = +d.courts; return render(); }
   if (d.del) { draft.names.splice(+d.del, 1); return render(); }
   if (t.id === 'me-chip') return openSheet({ type: 'me' });
@@ -767,6 +825,7 @@ document.addEventListener('click', e => {
     }
     case 'none-in': draft.names = []; return render();
     case 'roster-edit': rosterEdit = !rosterEdit; return render();
+    case 'court-edit': courtEdit = !courtEdit; return render(true);
     case 'alerts-on': return enableAlerts();
     case 'alerts-off': return runAlert(async () => { await push.disable(store); toast('Alerts turned off on this phone'); });
     case 'alerts-mute': return runAlert(async () => { await push.setMuted(store, alertStatus !== 'muted'); toast(alertStatus === 'muted' ? 'Alerts back on' : 'Alerts muted on this phone'); });
@@ -789,7 +848,7 @@ document.addEventListener('click', e => {
     }
     case 'lobby': openGame(null); tab = 'live'; window.scrollTo(0, 0); return render(true);
     case 'new-game': openGame(null); tab = 'players';
-      draft.location = LOCATIONS.find(l => !todaysGames().some(g => g.location === l)) || draft.location; window.scrollTo(0, 0); return render(true);
+      draft.location = courts.find(l => !todaysGames().some(g => g.location === l)) || (courts.includes(draft.location) ? draft.location : courts[0] || ''); window.scrollTo(0, 0); return render(true);
     case 'share': return shareGame();
     case 'save-score': return saveScore();
     case 'clear-score': {
@@ -822,6 +881,15 @@ document.addEventListener('input', e => {
   }
 });
 
+// Renaming a court: save when the field loses focus or Enter is pressed.
+document.addEventListener('change', e => {
+  const i = e.target.dataset?.courtRename;
+  if (i != null) renameCourt(+i, e.target.value);
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.dataset?.courtRename != null) e.target.blur();
+});
+
 document.addEventListener('submit', e => {
   e.preventDefault();
   const f = e.target, input = f.querySelector('input'), raw = input.value;
@@ -833,6 +901,11 @@ document.addEventListener('submit', e => {
     input.value = '';
     render(true);
     $('#add-name')?.focus();
+  } else if (kind === 'court-add') {
+    input.value = '';
+    addCourt(raw);
+    render(true);
+    if (courtEdit) $('#add-court')?.focus();
   } else if (kind === 'me') {
     if (raw.trim()) { setMe(raw); push.refresh(store, me, gameId); closeSheet(); render(true); }
   } else if (kind === 'late-add') {

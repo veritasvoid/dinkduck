@@ -134,6 +134,7 @@ section + section { margin-top: 32px; }
 /* Forms */
 .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--cream); border-radius: 16px; padding: 4px; gap: 4px; }
 .seg button { min-height: 48px; border-radius: 12px; font-weight: 800; color: var(--taupe); font-size: 16px; padding: 0 8px; }
+.seg.wrap { grid-auto-flow: row; grid-template-columns: 1fr 1fr; }
 .seg button.on { background: var(--card); color: var(--ink); box-shadow: 0 2px 8px rgba(101, 86, 81, 0.16); }
 .field { display: flex; gap: 8px; }
 .field input {
@@ -151,6 +152,8 @@ label.caps { display: block; margin: 0 4px 8px; }
 .plist .nm { flex: 1; font-weight: 800; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plist li.gone .nm { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--tan); }
 .x { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; color: var(--muted); }
+.court-name { flex: 1; min-width: 0; min-height: 44px; border: 0; background: transparent; font: inherit; font-weight: 800; color: var(--ink); outline: none; border-radius: 8px; padding: 0 8px; margin-left: 8px; }
+.court-name:focus { background: var(--cream); }
 .x:active { background: var(--cream); }
 .toggle { min-height: 36px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 800; background: rgba(79, 120, 88, 0.12); color: var(--green-dk); }
 .toggle.off { background: rgba(176, 71, 34, 0.1); color: var(--red); }
