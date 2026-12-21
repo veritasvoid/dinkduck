@@ -99,7 +99,7 @@
     var dark = isDark(t);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', dark ? '#1b1715' : '#f6ebda');
+    if (meta) meta.setAttribute('content', dark ? '#1f2124' : '#e6e4e0');
     return dark;
   }
 
