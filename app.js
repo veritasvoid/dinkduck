@@ -61,9 +61,7 @@ const G = {
 const newGameId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const todaysGames = () => Object.entries(games).filter(([, g]) => g && g.day === today() && g.players)
   .map(([id, g]) => ({ id, ...normalize(structuredClone(g)) })).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-let groups = {};          // roster groups: { id: { name, createdAt, players: { key: { name, lastSeen, days } } } }, never auto-cleared
-const GROUP_KEY = 'dinkduck.group'; // the group this phone last set up a game with
-let newGroupOpen = false; // setup screen: show the "new group" form
+let roster = {};          // everyone who has ever played: { key: { name, lastSeen, days } }, never auto-cleared
 let rosterEdit = false;   // setup screen: show remove buttons on the roster
 let alertStatus = 'off';  // this phone's push alert state, see push.status()
 let alertBusy = false;
@@ -80,59 +78,42 @@ function setTheme(t) { theme = t; try { localStorage.setItem(THEME_KEY, t); } ca
 darkQuery.addEventListener?.('change', applyTheme);
 applyTheme();
 
-// ---------- Roster groups ----------
-// Each group (e.g. "Barney Sunday Crew") keeps its own list of regulars. Anyone can use any group.
+// ---------- Roster ----------
 const rosterKey = n => n.trim().toLowerCase().replace(/[.#$\[\]\/\s]+/g, '_').slice(0, 40) || '_';
-const groupList = () => Object.entries(groups).filter(([, g]) => g && g.name)
-  .map(([id, g]) => ({ id, ...g, count: Object.keys(g.players || {}).length }))
-  .sort((a, b) => (b.lastUsed || '').localeCompare(a.lastUsed || '') || a.name.localeCompare(b.name));
-// The group in play: the game's own group, or the one picked on the setup screen.
-function curGroup() {
-  if (S) return S.group && groups[S.group] ? S.group : null;
-  if (draft.group && groups[draft.group]) return draft.group;
-  let saved = null;
-  try { saved = localStorage.getItem(GROUP_KEY); } catch {}
-  return saved && groups[saved] ? saved : groupList()[0]?.id || null;
-}
-function pickGroup(id) {
-  draft.group = id;
-  try { localStorage.setItem(GROUP_KEY, id); } catch {}
-}
-const rosterOf = gid => (gid && groups[gid]?.players) || {};
-const groupSlug = n => n.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'group';
-async function createGroup(name, players = {}) {
-  const id = groupSlug(name) + '-' + Math.random().toString(36).slice(2, 6);
-  const g = { name: name.slice(0, 40), createdAt: Date.now(), lastUsed: today(), ...(Object.keys(players).length ? { players } : {}) };
-  groups[id] = g;
-  await store.put(`groups/${id}`, g);
-  return id;
-}
-// Older builds kept one shared list at dinkduck/roster. Move it into a "Regulars" group once.
-function migrateLegacyRoster(legacy) {
-  if (!legacy || typeof legacy !== 'object' || !Object.keys(legacy).length) return;
-  store.transact('groups/regulars', cur => {
-    const g = cur || { name: 'Regulars', createdAt: Date.now() };
-    g.players = { ...legacy, ...(g.players || {}) };
-    return g;
-  }).then(() => store.put('roster', null)).catch(e => console.warn('roster move failed', e));
-}
-const rosterList = (gid = curGroup()) => Object.entries(rosterOf(gid)).filter(([, p]) => p && p.name)
+const rosterList = () => Object.entries(roster).filter(([, p]) => p && p.name)
   .sort(([, a], [, b]) => (b.lastSeen || '').localeCompare(a.lastSeen || '') || (b.days || 0) - (a.days || 0) || a.name.localeCompare(b.name))
   .map(([key, p]) => ({ key, ...p }));
-// Adds new names to the group's roster and marks everyone as seen today.
-function rememberPlayers(names, gid = curGroup()) {
-  if (!gid || !groups[gid]) return;
+// Adds new names to the roster and marks everyone as seen today.
+function rememberPlayers(names) {
   const d = today();
-  const g = groups[gid];
-  g.players = g.players || {};
   for (const n of names) {
-    const key = rosterKey(n), cur = g.players[key];
+    const key = rosterKey(n), cur = roster[key];
     if (cur && cur.lastSeen === d) continue;
     const entry = { name: cur?.name || n, lastSeen: d, days: (cur?.days || 0) + 1 };
-    g.players[key] = entry;
-    store.put(`groups/${gid}/players/${key}`, entry).catch(e => console.warn('roster save failed', e));
+    roster[key] = entry;
+    store.put(`roster/${key}`, entry).catch(e => console.warn('roster save failed', e));
   }
-  if (g.lastUsed !== d) { g.lastUsed = d; store.put(`groups/${gid}/lastUsed`, d).catch(() => {}); }
+}
+// A short-lived build split the regulars into groups (dinkduck/groups). Fold every name back
+// into the one shared list, keeping the most recent lastSeen and the higher day count, then drop the groups.
+function foldGroupsIntoRoster(groups) {
+  if (!groups || typeof groups !== 'object') return;
+  const all = {};
+  for (const g of Object.values(groups)) {
+    for (const [key, p] of Object.entries((g && g.players) || {})) {
+      if (!p || !p.name) continue;
+      const cur = all[key];
+      all[key] = !cur ? { ...p } : {
+        name: cur.name,
+        lastSeen: [cur.lastSeen || '', p.lastSeen || ''].sort().pop() || undefined,
+        days: Math.max(cur.days || 0, p.days || 0),
+      };
+    }
+  }
+  Promise.all(Object.entries(all).map(([key, p]) => store.transact(`roster/${key}`, c => {
+    const lastSeen = [c?.lastSeen || '', p.lastSeen || ''].sort().pop();
+    return { name: c?.name || p.name, ...(lastSeen ? { lastSeen } : {}), days: Math.max(c?.days || 0, p.days || 0) };
+  }))).then(() => store.put('groups', null)).catch(e => console.warn('group fold failed', e));
 }
 function shortDate(d) {
   if (!d) return '';
@@ -354,7 +335,6 @@ function viewLobby() {
     <button class="card lobby-game pop" data-open="${esc(g.id)}">
       <div class="lg-top"><span class="live caps"><i></i>Live</span><span class="xs muted">Started ${g.createdAt ? clock(g.createdAt) : 'today'}</span></div>
       <div class="lg b" style="margin-top:8px">${esc(g.location)}</div>
-      ${g.group && groups[g.group] ? `<div class="xs muted b">${esc(groups[g.group].name)}</div>` : ''}
       <div class="lg-meta">
         <span><b>${here}</b> players</span><span><b>${g.courts}</b> court${g.courts === 1 ? '' : 's'}</span><span>Round <b>${Math.min(ci + 1, Math.max(g.rounds.length, 1))}</b></span>
       </div>
@@ -484,15 +464,6 @@ function viewSetup() {
   const savedNames = new Set(saved.map(p => p.name.toLowerCase()));
   // Typed-in names that aren't regulars yet show at the top, already ticked.
   const list = [...draft.names.filter(x => !savedNames.has(x.toLowerCase())).map(x => ({ key: rosterKey(x), name: x, isNew: true })), ...saved];
-  const gid = curGroup(), gl = groupList();
-  const groupPicker = `
-  <section>
-    <div class="sec-h"><span class="caps">Group</span><span class="xs muted">Each group keeps its own regulars</span></div>
-    ${gl.length ? `<div class="chips groups">${gl.map(g => `<button class="chip ${g.id === gid ? 'sel' : 'ghost'}" data-group="${esc(g.id)}" aria-pressed="${g.id === gid}">${esc(g.name)}<span class="cnt">${g.count}</span></button>`).join('')}
-      ${newGroupOpen ? '' : '<button class="chip ghost add" data-act="group-new">+ New group</button>'}</div>` : ''}
-    ${newGroupOpen || !gl.length ? `<form class="field" data-form="group-add" style="margin-top:${gl.length ? 12 : 0}px"><input id="group-name" name="n" maxlength="40" placeholder="${gl.length ? 'New group name' : 'Name your group, e.g. Barney Sunday Crew'}" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button class="btn green" type="submit">Create</button></form>
-      ${gl.length ? '' : '<p class="xs muted" style="margin:8px 4px 0">Or just add players below; they go into a group called Regulars.</p>'}` : ''}
-  </section>`;
   return `
   <div class="hero"><div><div class="caps">New game day</div><div class="xl b" style="margin-top:8px">Set up</div></div></div>
   <section>
@@ -503,7 +474,6 @@ function viewSetup() {
     <label class="caps">Courts</label>
     <div class="seg">${[2, 1].map(c => `<button data-courts="${c}" class="${draft.courts === c ? 'on' : ''}">${c} court${c > 1 ? 's' : ''}</button>`).join('')}</div>
   </section>
-  ${groupPicker}
   <section>
     <div class="sec-h"><label class="caps" for="add-name" style="margin:0">Who's here · ${n}</label>
       ${list.length ? `<span class="links">${n < list.length ? '<button data-act="all-in">Select all</button>' : ''}${n ? '<button data-act="none-in">Clear</button>' : ''}<button data-act="roster-edit">${rosterEdit ? 'Done' : 'Edit list'}</button></span>` : ''}</div>
@@ -518,8 +488,7 @@ function viewSetup() {
           : `<button class="pick" data-pick="${esc(p.name)}" aria-pressed="${on}"><span class="tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span class="nm">${esc(p.name)}<div class="xs muted meta">${esc(meta)}</div></span>${on ? `<span class="num">${draft.names.findIndex(x => x.toLowerCase() === p.name.toLowerCase()) + 1}</span>` : ''}</button>`}
       </li>`;
     }).join('')}</ul></div>` : ''}
-    ${saved.length ? '' : `<p class="xs muted" style="margin:8px 4px 0">Everyone you add is saved to ${gid ? `<b>${esc(groups[gid].name)}</b>` : 'your group'}, so next time you just tick who showed up.</p>`}
-    ${rosterEdit && gid ? `<button class="btn soft sm" style="margin-top:12px" data-act="group-delete">Delete the ${esc(groups[gid].name)} group</button>` : ''}
+    ${roster && Object.keys(roster).length ? '' : '<p class="xs muted" style="margin:8px 4px 0">Everyone you add is saved to your regulars list, so next time you just tick who showed up.</p>'}
   </section>
   <section><div class="note">Rounds keep coming, with everyone rotating in fairly, until you end the day. Games go to 11, win by 2.</div></section>
   <section><button class="btn" data-act="start" ${n < 4 ? 'disabled' : ''}>Start game</button></section>`;
@@ -614,17 +583,6 @@ function renderSheet() {
         <button class="btn" data-act="end-yes">End day: clear everything</button>
         <button class="btn green" data-act="restart">Start over with the same players</button>
         <button class="btn plain" data-act="close">Keep playing</button>
-      </div></div>`;
-  } else if (sheetState.type === 'confirm-group') {
-    const g = groups[sheetState.id];
-    if (!g) return closeSheet();
-    const c = Object.keys(g.players || {}).length;
-    sh.innerHTML = `<div class="wrap"><div class="grab"></div>
-      <div class="lg b">Delete ${esc(g.name)}?</div>
-      <p class="muted">Its list of ${c} player${c === 1 ? '' : 's'} goes away for everyone. Games already running aren't affected.</p>
-      <div class="stack">
-        <button class="btn" data-act="group-delete-yes">Delete group</button>
-        <button class="btn plain" data-act="close">Keep it</button>
       </div></div>`;
   } else if (sheetState.type === 'me') {
     const names = S ? Object.values(S.players).sort((x, y) => x.order - y.order).map(p => p.name) : rosterList().slice(0, 16).map(p => p.name);
@@ -724,16 +682,14 @@ async function mutate(fn, msg) {
 
 function splitNames(raw) { return raw.split(/[\n,;]+/).map(s => s.trim().replace(/\s+/g, ' ').slice(0, 30)).filter(Boolean); }
 
-async function startGame() {
+function startGame() {
   const names = draft.names;
   if (names.length < 4) return;
-  let gid = curGroup();
-  if (!gid) { try { gid = await createGroup('Regulars'); pickGroup(gid); } catch { gid = null; } }
   const players = {};
   names.forEach((n, i) => { players[uid() + i] = { name: n, active: true, order: i }; });
-  const s = { day: today(), location: draft.location, courts: draft.courts, players, rounds: [], createdAt: Date.now(), ...(gid ? { group: gid } : {}) };
+  const s = { day: today(), location: draft.location, courts: draft.courts, players, rounds: [], createdAt: Date.now() };
   replan(s, { includeCurrent: true });
-  rememberPlayers(names, gid);
+  rememberPlayers(names);
   document.activeElement?.blur();
   const id = newGameId();
   store.transact(`games/${id}`, cur => (cur ? undefined : s))
@@ -758,16 +714,15 @@ document.addEventListener('click', e => {
     return render();
   }
   if (d.unroster) {
-    const gid = curGroup(), list = rosterOf(gid), p = list[d.unroster];
+    const p = roster[d.unroster];
     if (!p) return;
-    delete list[d.unroster];
+    delete roster[d.unroster];
     draft.names = draft.names.filter(x => x.toLowerCase() !== p.name.toLowerCase());
-    store.put(`groups/${gid}/players/${d.unroster}`, null).catch(() => {});
-    toast(`${p.name} removed from ${groups[gid].name}`);
+    store.put(`roster/${d.unroster}`, null).catch(() => {});
+    toast(`${p.name} removed from regulars`);
     return render();
   }
   if (d.late) return lateAdd([d.late]);
-  if (d.group) { pickGroup(d.group); newGroupOpen = false; rosterEdit = false; draft.names = []; return render(); }
   if (d.theme) { setTheme(d.theme); renderSheet(); return; }
   if (t.id === 'bell') return bellTap();
   if (d.open) { openGame(d.open); tab = 'live'; window.scrollTo(0, 0); return render(true); }
@@ -803,18 +758,6 @@ document.addEventListener('click', e => {
     }
     case 'none-in': draft.names = []; return render();
     case 'roster-edit': rosterEdit = !rosterEdit; return render();
-    case 'group-new': newGroupOpen = true; render(true); return $('#group-name')?.focus();
-    case 'group-delete': return openSheet({ type: 'confirm-group', id: curGroup() });
-    case 'group-delete-yes': {
-      const id = sheetState?.id, g = groups[id];
-      closeSheet();
-      if (!g) return;
-      delete groups[id];
-      draft.group = null; rosterEdit = false; draft.names = [];
-      try { if (localStorage.getItem(GROUP_KEY) === id) localStorage.removeItem(GROUP_KEY); } catch {}
-      store.put(`groups/${id}`, null).then(() => toast(`${g.name} deleted`)).catch(() => toast('Could not save. Check your connection.'));
-      return render();
-    }
     case 'alerts-on': return enableAlerts();
     case 'alerts-off': return runAlert(async () => { await push.disable(store); toast('Alerts turned off on this phone'); });
     case 'alerts-mute': return runAlert(async () => { await push.setMuted(store, alertStatus !== 'muted'); toast(alertStatus === 'muted' ? 'Alerts back on' : 'Alerts muted on this phone'); });
@@ -878,15 +821,6 @@ document.addEventListener('submit', e => {
     input.value = '';
     render(true);
     $('#add-name')?.focus();
-  } else if (kind === 'group-add') {
-    const name = raw.trim().replace(/\s+/g, ' ').slice(0, 40);
-    if (!name) return;
-    const dup = groupList().find(g => g.name.toLowerCase() === name.toLowerCase());
-    input.value = ''; input.blur();
-    newGroupOpen = false;
-    if (dup) { pickGroup(dup.id); draft.names = []; toast(`${dup.name} already exists, picked it`); return render(true); }
-    createGroup(name).then(id => { pickGroup(id); draft.names = []; toast(`${name} created`); render(true); })
-      .catch(() => toast('Could not save. Check your connection.'));
   } else if (kind === 'me') {
     if (raw.trim()) { setMe(raw); push.refresh(store, me, gameId); closeSheet(); render(true); }
   } else if (kind === 'late-add') {
@@ -982,8 +916,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
   const sync = $('#sync');
   store.onConnection(on => { sync.className = 'dot ' + (store.mode === 'local' ? '' : on ? 'on' : 'off'); sync.title = store.mode === 'local' ? 'This device only' : on ? 'Live' : 'Offline'; });
   store.watch('games', v => { games = v || {}; cleanupOldGames(); if (!S || tab === 'live') render(); });
-  store.watch('groups', v => { groups = v || {}; render(); });
-  store.watch('roster', v => migrateLegacyRoster(v));
+  store.watch('roster', v => { roster = v || {}; render(); });
+  store.watch('groups', v => foldGroupsIntoRoster(v));
   // A ?game= link wins; otherwise reopen the game this phone followed earlier today.
   const fromUrl = new URL(location.href).searchParams.get('game');
   let last = null;
