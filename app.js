@@ -1,4 +1,4 @@
-import { planRounds } from './scheduler.js?v=10';
+import { planRounds } from './scheduler.js?v=11';
 import { createStore } from './store.js?v=10';
 import * as push from './push.js?v=10';
 
@@ -138,6 +138,13 @@ function defaultRounds(n, courts) {
 }
 
 // ---------- Scheduling ----------
+// With more than FIXED_SIT_ABOVE here, these players always sit out one set round and play
+// every other round (round numbers start at 1). With that many or fewer, everyone rotates normally.
+const FIXED_SIT_ROUND = { 'jay a': 7 };
+const FIXED_SIT_ABOVE = 8;
+const fixedSits = s => activeIds(s).length <= FIXED_SIT_ABOVE ? {} : Object.fromEntries(Object.entries(s.players)
+  .filter(([, p]) => FIXED_SIT_ROUND[(p.name || '').trim().toLowerCase()])
+  .map(([id, p]) => [id, FIXED_SIT_ROUND[p.name.trim().toLowerCase()] - 1]));
 // Keeps rounds already on court, re-plans the rest for whoever is here now.
 function replan(s, { includeCurrent = false } = {}) {
   const rounds = s.rounds;
@@ -155,7 +162,7 @@ function replan(s, { includeCurrent = false } = {}) {
   // Plan one full rotation ahead; more rounds get added as play goes on.
   const count = players.length >= 4 ? Math.max(LOOKAHEAD + 1, defaultRounds(players.length, s.courts)) : 0;
   const plan = count && players.length >= 4
-    ? planRounds({ players, courts: s.courts, count, history: locked, seed: Date.now() })
+    ? planRounds({ players, courts: s.courts, count, history: locked, seed: Date.now(), fixedSits: fixedSits(s) })
     : [];
   s.rounds = [...locked, ...plan.map(r => ({ games: r.games.map(g => ({ ...g, score: null })), byes: r.byes }))];
   return s;
@@ -167,7 +174,7 @@ function extend(s) {
   const players = activeIds(s);
   if (players.length < 4 || s.rounds.length - ci - 1 >= LOOKAHEAD) return undefined;
   const count = Math.max(LOOKAHEAD + 1, defaultRounds(players.length, s.courts));
-  const plan = planRounds({ players, courts: s.courts, count, history: s.rounds, seed: Date.now() });
+  const plan = planRounds({ players, courts: s.courts, count, history: s.rounds, seed: Date.now(), fixedSits: fixedSits(s) });
   s.rounds = [...s.rounds, ...plan.map(r => ({ games: r.games.map(g => ({ ...g, score: null })), byes: r.byes }))];
   return s;
 }
@@ -186,7 +193,9 @@ function patchLeavers(s, round, activeList) {
     for (const side of ['a', 'b']) {
       g[side] = g[side].map(p => {
         if (here.has(p)) return p;
-        const sub = round.byes.find(b => here.has(b));
+        // Prefer not to pull in someone whose sit-out round is fixed.
+        const fixed = fixedSits(s);
+        const sub = round.byes.find(b => here.has(b) && !(b in fixed)) ?? round.byes.find(b => here.has(b));
         if (!sub) return p;
         round.byes = round.byes.filter(b => b !== sub).concat(p);
         return sub;

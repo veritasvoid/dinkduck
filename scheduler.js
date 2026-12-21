@@ -87,8 +87,18 @@ function roundCost(s, games) {
 
 // Who sits out this round: most games played sits first, then fewest byes,
 // then whoever did not sit last round. Returns several tied options to explore.
-function sitterOptions(s, players, nSit, roundIndex, rnd, maxOptions) {
+// `fixedSits` maps a player id to the one round index (0-based) they sit out:
+// that player sits in exactly that round and is never picked to sit otherwise.
+function sitterOptions(s, players, nSit, roundIndex, rnd, maxOptions, fixedSits = {}) {
   if (nSit <= 0) return [[]];
+  const forced = players.filter(p => fixedSits[p] === roundIndex).slice(0, nSit);
+  const pool = players.filter(p => !(p in fixedSits));
+  const left = Math.min(nSit - forced.length, pool.length);
+  if (left <= 0) return [forced];
+  return sitterOptionsFrom(s, pool, left, roundIndex, rnd, maxOptions).map(o => [...forced, ...o]);
+}
+
+function sitterOptionsFrom(s, players, nSit, roundIndex, rnd, maxOptions) {
   const score = p => [-(s.games[p] || 0), s.byes[p] || 0, s.lastBye[p] === roundIndex - 1 ? 1 : 0];
   const cmp = (x, y) => { const a = score(x), b = score(y); for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] - b[i]; return 0; };
   const sorted = shuffle(players, rnd).sort(cmp);
@@ -121,19 +131,30 @@ function mulberry32(a) {
  * Plan `count` new rounds after `history` for the active `players`.
  * Returns an array of { games: [{court, a:[id,id], b:[id,id]}], byes: [id] }.
  */
-export function planRounds({ players, courts, count, history = [], seed = Date.now(), budgetMs = 300 }) {
+export function planRounds({ players, courts, count, history = [], seed = Date.now(), budgetMs = 300, fixedSits = {} }) {
   const rnd = mulberry32(seed);
+  // Only keep fixed sit-outs for players who are here today.
+  fixedSits = Object.fromEntries(Object.entries(fixedSits).filter(([p]) => players.includes(p)));
   // 9 players on 2 courts from a fresh start: use the known perfect schedule
   // (everyone sits once, partners everyone once, faces everyone twice).
-  if (players.length === 9 && courts >= 2 && history.length === 0) {
-    const ids = shuffle(players, rnd);
+  if (players.length === 9 && courts >= 2 && history.length === 0 && Object.values(fixedSits).every(r => r < 9)) {
+    let ids = shuffle(players, rnd);
+    // In the perfect schedule player slot i sits round i, so put fixed sitters in their slot.
+    const fixed = Object.entries(fixedSits).filter(([, r]) => r >= 0 && r < 9);
+    if (fixed.length) {
+      const slots = Array(9).fill(null);
+      for (const [p, r] of fixed) if (slots[r] === null) slots[r] = p;
+      const placed = new Set(slots.filter(Boolean));
+      const rest = ids.filter(p => !placed.has(p));
+      ids = slots.map(x => x ?? rest.shift());
+    }
     const perfect = PERFECT_9.map((t, i) => ({
       games: t.map(([A, B], c) => ({ court: c + 1, a: A.map(x => ids[x]), b: B.map(x => ids[x]) })),
       byes: [ids[i]],
     }));
     const head = perfect.slice(0, count);
     if (count <= 9) return head;
-    return [...head, ...planRounds({ players, courts, count: count - 9, history: head, seed: seed + 1, budgetMs })];
+    return [...head, ...planRounds({ players, courts, count: count - 9, history: head, seed: seed + 1, budgetMs, fixedSits })];
   }
   const s = makeStats(history);
   const n = players.length;
@@ -155,7 +176,7 @@ export function planRounds({ players, courts, count, history = [], seed = Date.n
     if (Date.now() > dfsEnd && best) return;
     const ri = history.length + depth;
     const cands = [];
-    for (const sit of sitterOptions(s, players, nSit, ri, rnd, nSit ? 6 : 1)) {
+    for (const sit of sitterOptions(s, players, nSit, ri, rnd, nSit ? 6 : 1, fixedSits)) {
       const on = players.filter(p => !sit.includes(p));
       for (const games of arrangementsFor(shuffle(on, rnd))) {
         const c = roundCost(s, games);
@@ -191,7 +212,7 @@ export function planRounds({ players, courts, count, history = [], seed = Date.n
     for (let d = 0; d < count && cost < bestCost; d++) {
       const ri = history.length + d;
       let pick = null;
-      for (const sit of sitterOptions(s, players, nSit, ri, rnd, nSit ? 4 : 1)) {
+      for (const sit of sitterOptions(s, players, nSit, ri, rnd, nSit ? 4 : 1, fixedSits)) {
         const on = players.filter(p => !sit.includes(p));
         for (const games of arrangementsFor(shuffle(on, rnd))) {
           const c = roundCost(s, games).total + rnd() * 0.9;
