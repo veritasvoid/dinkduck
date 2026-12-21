@@ -493,14 +493,12 @@ body.nogame nav.tabs { display: none; }
 .chip.quick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip.quick svg { width: 14px; height: 14px; flex: none; fill: var(--acc); stroke: var(--acc); stroke-width: 1.5; stroke-linejoin: round; }
 .home-cards { display: flex; flex-direction: column; gap: 16px; margin-top: 28px; }
-.home-cards > section + section { margin-top: 0; }
-.day-card, .greg-card { padding: 16px 18px; }
+.day-card { padding: 16px 18px; }
 .day-h { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .day-h b { color: var(--ink); }
 .day-sub { margin: 6px 0 0; }
 .sunbar { height: 8px; border-radius: 4px; box-shadow: var(--press-sm); margin: 12px 0 6px; overflow: hidden; }
 .sunbar i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--mustard), var(--acc)); }
-.greg-q { margin: 8px 0 0; font-size: 15px; line-height: 1.45; font-style: italic; }
 .home-live { margin-top: 32px; }
 .live-h { display: inline-flex; align-items: center; gap: 8px; }
 

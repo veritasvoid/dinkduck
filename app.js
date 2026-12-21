@@ -504,62 +504,6 @@ function liveRow(g) {
   </button>`;
 }
 
-// Fact of the day: one joke a day about someone from your groups (a different name each day, so nobody
-// gets picked on), picked by the date. With no groups yet, a few stand-in names take turns.
-const DAY_FACTS = [
-  "{n} once lost a rally to the net post. The net post has since retired undefeated.",
-  "{n} doesn't hit the net. The net just has a crush on {n}'s serves.",
-  "{n}'s third-shot drop is famous. Mostly for where it drops.",
-  "The kitchen line is two inches wide. {n} has found every one of those inches.",
-  "{n} calls it a lob. The neighbors call it a delivery.",
-  "{n} has never been pickled. Brined, marinated and lightly salted, yes.",
-  "Scientists still can't explain how {n}'s paddle misses a ball that big.",
-  "{n}'s favorite shot is the one the other team just hit.",
-  "{n}'s warm-up is legendary. So is the cool-down that follows right after.",
-  "The ball has asked to be traded to the other side of {n}'s court.",
-  "{n} says the sun was in their eyes. It was an indoor court.",
-  "{n} has the fastest hands on the court. Sadly, not the one holding the paddle.",
-  "When {n} yells \"mine,\" their partner knows to get ready.",
-  "{n}'s serve has two speeds: slow, and into the net.",
-  "{n} has invented eleven new ways to say \"out.\" Three of those balls were in.",
-  "The fence has a {n}-shaped dent. It's a memorial.",
-  "{n} once returned a serve so well it surprised everyone, including {n}.",
-  "{n} doesn't lose. {n} donates points to people who need them more.",
-  "{n}'s dink is so soft it sometimes never reaches the net.",
-  "{n} practices against a wall every day. The wall is still undefeated.",
-  "{n} has a lucky paddle. Nobody has said which team the luck is for.",
-  "If {n} says \"that was a let,\" it was not a let.",
-  "{n} is the only player who can foot-fault while sitting out.",
-  "{n}'s Erne attempt is now taught as a cautionary tale.",
-  "{n}'s smash is a crowd favorite. The crowd is on the next court, ducking.",
-  "{n}'s partner of the day gets a free pass to blame the wind.",
-  "{n} once called the score right on the first try. Nobody believed it.",
-  "{n} has never met a ball they couldn't frame.",
-  "{n} treats the kitchen like a real kitchen: always in it, and something's burning.",
-  "Every great player has a nemesis. {n}'s is gravity.",
-  "{n}'s backhand is like Bigfoot. People say they've seen it. There's no proof.",
-  "{n} says they're \"just warming up.\" It's round six.",
-  "{n}'s paddle has a sweet spot. It's still waiting to meet the ball.",
-  "{n} is undefeated against every inanimate object except the net.",
-  "{n} doesn't chase lobs. {n} lets them think about what they did.",
-  "{n}'s strategy: hit it right at them. Bold. Unconventional. Mostly losing.",
-  "Ask {n} about their best game. Bring a snack, it's a long story with a twist ending.",
-  "{n} brings the energy. The points, {n} leaves for others.",
-  "{n} is the reason this app has a Comeback Kid badge. Still waiting on {n} to earn it.",
-  "{n} reads the opponent like a book. A book in a language {n} doesn't speak.",
-];
-const STAND_INS = ['Greg', 'Pat', 'Sam', 'Alex', 'Jordan', 'Chris', 'Taylor'];
-const dayNumber = () => { const [y, m, d] = today().split('-').map(Number); return Math.floor(Date.UTC(y, m - 1, d) / 86400000); };
-// Today's name: everyone in this phone's groups, in a fixed order, one per day.
-function nameOfDay() {
-  const seen = new Set(), pool = [];
-  for (const g of groups) for (const p of g.players) { const k = normName(p.name); if (!seen.has(k)) { seen.add(k); pool.push(p.name); } }
-  pool.sort((a, b) => a.localeCompare(b));
-  const list = pool.length >= 2 ? pool : STAND_INS;
-  return list[dayNumber() % list.length];
-}
-const factOfDay = () => DAY_FACTS[dayNumber() % DAY_FACTS.length].replaceAll('{n}', nameOfDay());
-
 // Daylight today, from the same sunrise math as auto dark mode. The place is a guess from the phone's
 // time zone (Arizona is Phoenix), so no location permission is needed.
 const hm = t => new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(t);
@@ -572,7 +516,7 @@ function daylightCard() {
   if (now >= s.set) {
     const t = th.sunTimes(new Date(now.getTime() + 86400000), lat, lon);
     return `<section class="card day-card"><div class="day-h"><span class="b">🌙 Sun's down</span>${t.rise ? `<span class="xs muted">Sunrise ${hm(t.rise)}</span>` : ''}</div>
-      <p class="xs muted day-sub">Lights on at the courts, or bed. ${esc(nameOfDay())} chooses lights.</p></section>`;
+      <p class="xs muted day-sub">Sunset today was ${hm(s.set)}.</p></section>`;
   }
   if (now < s.rise) {
     return `<section class="card day-card"><div class="day-h"><span class="b">🌅 Not up yet</span><span class="xs muted">Sunrise ${hm(s.rise)}</span></div>
@@ -587,7 +531,7 @@ function daylightCard() {
 }
 
 // Home: the logo, one Start a game button, then any games running today, your groups as quick-start
-// chips, daylight and the fact of the day.
+// chips and today's daylight.
 function viewHome() {
   const list = todaysGames().sort((a, b) => (b.id === gameId) - (a.id === gameId));
   const live = list.length ? `<section class="home-live">
@@ -608,10 +552,7 @@ function viewHome() {
   <button class="btn home-go" data-act="start-page">${PLAY}Start a game</button>
   ${live}
   ${chips}
-  <div class="home-cards">
-    ${daylightCard()}
-    <section class="card greg-card"><div class="caps">Fact of the day</div><p class="greg-q">${esc(factOfDay())}</p></section>
-  </div>`;
+  <div class="home-cards">${daylightCard()}</div>`;
 }
 
 // Start a game: your groups, a one-off game, and adding a group someone shared.
