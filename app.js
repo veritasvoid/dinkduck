@@ -1,4 +1,4 @@
-import { planRounds } from './scheduler.js?v=11';
+import { planRounds } from './scheduler.js?v=12';
 import { createStore } from './store.js?v=12';
 import * as push from './push.js?v=12';
 
@@ -565,7 +565,7 @@ function viewSetup() {
   </section>
   <section>
     <label class="caps">Courts</label>
-    <div class="seg">${[2, 1].map(c => `<button data-courts="${c}" class="${draft.courts === c ? 'on' : ''}">${c} court${c > 1 ? 's' : ''}</button>`).join('')}</div>
+    <div class="seg">${[1, 2, 3, 4].map(c => `<button data-courts="${c}" class="${draft.courts === c ? 'on' : ''}" aria-label="${c} court${c > 1 ? 's' : ''}">${c}</button>`).join('')}</div>
   </section>
   <section>
     <div class="sec-h"><label class="caps" for="add-name" style="margin:0">Who's here · ${n}</label>
@@ -650,7 +650,7 @@ function viewPlayers() {
   </section>
   ${!org ? '' : `<section>
     <label class="caps">Courts</label>
-    <div class="seg">${[2, 1].map(c => `<button data-live-courts="${c}" class="${S.courts === c ? 'on' : ''}">${c} court${c > 1 ? 's' : ''}</button>`).join('')}</div>
+    <div class="seg">${[1, 2, 3, 4].map(c => `<button data-live-courts="${c}" class="${S.courts === c ? 'on' : ''}" aria-label="${c} court${c > 1 ? 's' : ''}">${c}</button>`).join('')}</div>
   </section>
   <section class="stack">
     <button class="btn plain" data-act="reshuffle">${anyScore(S.rounds) ? 'Reshuffle upcoming rounds' : 'Reshuffle all rounds'}</button>

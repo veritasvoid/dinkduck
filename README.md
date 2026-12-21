@@ -9,7 +9,7 @@ Popcorn-style pickleball round robin for the crew. Dedicated to Greg, the only g
 - Live rounds, upcoming matchups, sit-outs and scores on everyone's phone
 - The organizer lets players edit (one by one, or everyone in the game); others can only watch. Each score
   shows who entered it. Everyone can still watch. See "Who can change what" below
-- Fair rotation: sit-outs spread evenly, no repeat partners when possible, opponents balanced
+- 1 to 4 courts. Fair rotation: sit-outs spread evenly, no repeat partners when possible, opponents balanced
   (9 players on 2 courts over 9 rounds gets the perfect schedule)
 - Late arrivals and early leavers re-plan only the rounds that haven't started
 - Games to 11, win by 2
@@ -39,7 +39,7 @@ Plain static files, no build step. `scheduler.js` is the rotation logic, `app.js
 
 Without a config the app runs on one device only, which is handy for trying it out.
 
-Whenever `database.rules.json` changes (it did for multiple games, regulars, alerts, custom courts and score locking), paste it into
+Whenever `database.rules.json` changes (it did for multiple games, regulars, alerts, custom courts, score locking and 3 or 4 courts), paste it into
 the Rules tab again and publish.
 
 ## Who can change what
