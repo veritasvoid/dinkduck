@@ -370,6 +370,10 @@ nav.tabs .glide { border-radius: 28px; }
 .set-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 4px 12px; }
 .set-h .xs { text-align: right; }
 .set-h .b { white-space: nowrap; }
+.me-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 4px; }
+.me-row .b { font-size: 20px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.me-hits { margin-top: 12px; }
+.me-hits[hidden] { display: none; }
 .set.busy { opacity: 0.6; pointer-events: none; }
 .pill { font-size: 13px; font-weight: 700; padding: 3px 12px; border-radius: 999px; box-shadow: var(--press-sm); }
 .pill.green { color: var(--green-dk); }
