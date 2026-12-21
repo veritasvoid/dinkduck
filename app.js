@@ -456,6 +456,7 @@ function viewLive() {
     <div class="muted">${ci} played</div>
   </div>
   ${myLine}
+  ${ownerView() ? `<div class="card allow-row" style="margin-bottom:16px">${allowAllSwitch()}</div>` : ''}
   <section class="stack">${r.games.map((g, gi) => gameCard(g, ci, gi)).join('')}</section>
   ${r.byes.length ? `<section><div class="sec-h"><span class="caps">Sitting out</span></div><div class="chips">${r.byes.map(p => `<span class="chip">${nm(p)}</span>`).join('')}</div></section>` : ''}
   ${upcoming ? `<section><div class="sec-h"><span class="caps">Coming up</span><span class="xs muted">Changes if someone joins or leaves</span></div><div class="stack">${upcoming}</div></section>` : ''}
@@ -675,14 +676,20 @@ function editChip(id) {
   return `<button class="chip ${on ? 'sel' : 'ghost'} can-edit" data-allow="${esc(id)}" aria-pressed="${on}">${on ? '✓ Can edit' : 'Can edit'}</button>`;
 }
 
+// The organizer's on/off switch, on the game page and the Players tab.
+function allowAllSwitch() {
+  const all = access.allowAll === true;
+  return `<div class="set-h" style="margin:0"><span class="b">Let everyone in this game edit</span>
+    <button class="toggle ${all ? '' : 'off'}" data-allow-all aria-pressed="${all}">${all ? 'On' : 'Off'}</button></div>`;
+}
+
 // Players tab: the organizer chooses who can edit; everyone else sees where they stand.
 function accessCard() {
   if (isLocal() || !S.owner) return '';
   if (S.owner === store.uid) {
     const all = access.allowAll === true;
     return `<section><div class="card pad">
-      <div class="set-h" style="margin:0"><span class="b">Let everyone in this game edit</span>
-        <button class="toggle ${all ? '' : 'off'}" data-allow-all aria-pressed="${all}">${all ? 'On' : 'Off'}</button></div>
+      ${allowAllSwitch()}
       <p class="xs muted" style="margin:8px 0 0">${all ? 'Every player can enter scores and change the lineup from their own phone.' : 'Or tap “Can edit” next to the players who run things.'} They just need their name picked in the app. People not in the game can only watch. Only your phone can end or restart the game.</p>
     </div></section>`;
   }

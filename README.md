@@ -49,8 +49,8 @@ has a name picked (the name button at the top right, the same one used for alert
 
 - **Organizer:** the phone that started the game. It can do everything, and it's the only one that can
   end or restart the game.
-- **Letting players edit:** on the organizer's Players tab, tap **Can edit** next to the players who run
-  things, or turn on **Let everyone in this game edit**. Those players can enter and fix scores on any
+- **Letting players edit:** on the organizer's game page or Players tab, turn on **Let everyone in this game edit**, or on the Players tab tap **Can edit** next to the players who run
+  things. Those players can enter and fix scores on any
   court and change the lineup (late arrivals, who left, courts, reshuffles) from their own phone.
 - **Everyone else** (not let in, or not in the game) can watch but not change anything.
 
