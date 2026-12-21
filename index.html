@@ -18,9 +18,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,800&family=Inter:wght@400;500;600;700;800&display=swap">
-  <link rel="stylesheet" href="styles.css?v=31">
+  <link rel="stylesheet" href="styles.css?v=32">
   <!-- Sets the theme before first paint so dark mode doesn't flash light. -->
   <script src="theme.js?v=14"></script>
+  <script src="lines.js?v=1"></script>
 </head>
 <body class="home nogame">
   <!-- Reopening today's game? Then app.js goes to the courts, so keep the home screen below out of sight. -->
@@ -49,7 +50,8 @@
   <div class="home-hero">
     <div class="coin"><img class="on-light" decoding="sync" src="icons/logo-light-512.webp" alt="Dink&amp;Duck logo" onerror="this.onerror=null;this.src='icons/logo-256.png'"><img class="on-dark" decoding="sync" src="icons/logo-dark-512.webp" alt="Dink&amp;Duck logo" onerror="this.onerror=null;this.src='icons/logo-256.png'"></div>
     <div class="brand big">Dink<span>&amp;</span>Duck</div>
-    <p class="dedication">Dedicated to anyone who can lose points to inanimate objects.</p>
+    <p class="dedication"></p>
+    <script>ddLines.show();</script>
   </div>
   </div></main>
   <nav class="tabs" aria-label="Sections">
@@ -63,6 +65,6 @@
   <div class="scrim" id="scrim" hidden></div>
   <div class="sheet" id="sheet" role="dialog" aria-modal="true" hidden></div>
   <div class="toast" id="toast" role="status"></div>
-  <script type="module" src="app.js?v=34"></script>
+  <script type="module" src="app.js?v=35"></script>
 </body>
 </html>

@@ -421,6 +421,7 @@ function render(force = false) {
   shownView = view;
   v.innerHTML = screen ? ({ start: viewStart, here: viewHere, group: viewGroup, setup: viewSetup })[screen.kind]()
     : ({ home: viewHome, live: viewLive, standings: viewStandings, players: viewPlayers })[tab]();
+  ddLines.show(); // the line under the name (lines.js)
   // Don't redraw a sheet while something is being typed in it.
   if (sheetState && sheetState.type !== 'newp' && sheetState.type !== 'paste' && !(sheetState.type === 'options' && document.activeElement?.id === 'game-rename') && document.activeElement?.id !== 'me-name') renderSheet();
   fitBottomBar();
@@ -529,7 +530,7 @@ function daylightCard() {
 }
 
 // The logo, name and dedication live in index.html so they show before this file has loaded.
-const HOME_HERO = document.querySelector('.home-hero').outerHTML;
+const HOME_HERO = (() => { const el = document.querySelector('.home-hero').cloneNode(true); el.querySelector('script')?.remove(); el.querySelector('.dedication').textContent = ''; return el.outerHTML; })();
 
 // Home: the logo, one Start a game button, then any games running today, your groups as quick-start
 // chips and today's daylight.
