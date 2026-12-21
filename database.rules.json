@@ -56,43 +56,26 @@
       },
       "groups": {
         ".read": true,
-        "$group": {
+        ".write": "!newData.exists()"
+      },
+      "roster": {
+        ".read": true,
+        "$k": {
           ".write": true,
-          ".validate": "newData.hasChildren(['name']) && $group.matches(/^[a-z0-9-]{1,40}$/)",
+          ".validate": "newData.hasChildren(['name'])",
           "name": {
-            ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 40"
+            ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 30"
           },
-          "createdAt": {
-            ".validate": "newData.isNumber()"
-          },
-          "lastUsed": {
+          "lastSeen": {
             ".validate": "newData.isString() && newData.val().length == 10"
           },
-          "players": {
-            "$k": {
-              ".validate": "newData.hasChildren(['name'])",
-              "name": {
-                ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 30"
-              },
-              "lastSeen": {
-                ".validate": "newData.isString() && newData.val().length == 10"
-              },
-              "days": {
-                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100000"
-              },
-              "$other": {
-                ".validate": false
-              }
-            }
+          "days": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100000"
           },
           "$other": {
             ".validate": false
           }
         }
-      },
-      "roster": {
-        ".read": true,
-        ".write": "!newData.exists()"
       },
       "push": {
         "subs": {
