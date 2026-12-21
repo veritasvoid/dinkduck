@@ -420,8 +420,8 @@ function render(force = false) {
   shownView = view;
   v.innerHTML = screen ? ({ start: viewStart, here: viewHere, group: viewGroup, setup: viewSetup })[screen.kind]()
     : ({ home: viewHome, live: viewLive, standings: viewStandings, players: viewPlayers })[tab]();
-  // The "someone new" sheet keeps what's being typed; it doesn't depend on live data.
-  if (sheetState && sheetState.type !== 'newp' && sheetState.type !== 'paste' && !(sheetState.type === 'options' && document.activeElement?.id === 'game-rename')) renderSheet();
+  // Don't redraw a sheet while something is being typed in it.
+  if (sheetState && sheetState.type !== 'newp' && sheetState.type !== 'paste' && !(sheetState.type === 'options' && document.activeElement?.id === 'game-rename') && document.activeElement?.id !== 'me-name') renderSheet();
   fitBottomBar();
 }
 
@@ -1109,13 +1109,14 @@ function renderSheet() {
       <p class="muted">It's saved to your places on this phone, so next time it's in the list.</p>
       <form class="field" data-form="place-new"><input id="place-new-name" name="c" maxlength="${COURT_MAX}" placeholder="Like “Riverside Park”" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button class="btn green" type="submit">Add</button></form></div>`;
   } else if (sheetState.type === 'me') {
-    const names = S ? Object.values(S.players).sort((x, y) => x.order - y.order).map(p => p.name) : [];
+    const editing = !me || sheetState.editName;
     sh.innerHTML = `<div class="wrap"><div class="grab"></div>
       <div class="sheet-h"><div><div class="caps">This phone</div><div class="lg b" style="margin-top:4px">You &amp; your settings</div></div><button class="x" data-act="close" aria-label="Close">✕</button></div>
       <section class="set">
         <div class="set-h"><span class="b">Your name</span><span class="xs muted">Highlights your games${push.enabled() && push.supported() ? ' and picks your alerts' : ''}</span></div>
-        ${names.length ? `<div class="chips">${names.map(n => `<button class="chip ${me && sameName(n, me) ? 'sel' : 'ghost'}" data-me="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}
-        <form class="field" data-form="me" style="margin-top:12px"><input name="n" placeholder="${names.length ? 'Or type your name' : 'Your name'}" value="${esc(me)}" autocomplete="off" autocapitalize="words"><button class="btn green" type="submit">Save</button></form>
+        ${editing ? `<form class="field" data-form="me"><input id="me-name" name="n" data-me-name maxlength="30" placeholder="Type your name" value="${esc(me)}" aria-label="Your name" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button class="btn green" type="submit">Save</button></form>
+        <div class="chips me-hits" id="me-hits" hidden></div>`
+    : `<div class="me-row"><span class="b">${esc(me)}</span><button class="linkbtn" data-act="change-name">Change</button></div>`}
       </section>
       ${push.enabled() ? `<section class="set" id="alerts">${alertsBlock()}</section>` : ''}
       <section class="set" id="places">${placesBlock()}</section>
@@ -1125,6 +1126,23 @@ function renderSheet() {
         ${theme === 'auto' ? `<p class="xs muted" style="margin-top:8px">${autoHint()}</p>` : ''}
       </section></div>`;
   }
+}
+
+// While you type your name, offer the few players in this game it could be, so the spelling matches.
+const ME_HITS = 4;
+function nameHits(typed) {
+  const f = normName(typed);
+  if (!f || !S) return [];
+  return Object.values(S.players).filter(p => normName(p.name).includes(f))
+    .sort((x, y) => normName(y.name).startsWith(f) - normName(x.name).startsWith(f) || x.order - y.order)
+    .slice(0, ME_HITS).map(p => p.name);
+}
+function renderNameHits(typed) {
+  const el = $('#me-hits');
+  if (!el) return;
+  const hits = nameHits(typed);
+  el.hidden = !hits.length;
+  el.innerHTML = hits.map(n => `<button class="chip ghost" data-me="${esc(n)}">${esc(n)}</button>`).join('');
 }
 
 // ---------- My places (in settings) ----------
@@ -1315,7 +1333,7 @@ document.addEventListener('click', e => {
   if (d.gwinBy) { const g = findGroup(screen?.gid); if (g) { g.winBy = +d.gwinBy === 1 ? 1 : 2; saveGroups(); } return render(true); }
   if (d.del) { draft.names.splice(+d.del, 1); addHint = null; return render(); }
   if (t.id === 'me-chip') return openSheet({ type: 'me' });
-  if (d.me) { setMe(d.me); push.refresh(store, me, gameId); claimSelf(); renderSheet(); render(true); return; }
+  if (d.me) { setMe(d.me); push.refresh(store, me, gameId); claimSelf(); sheetState = { type: 'me' }; renderSheet(); render(true); return; }
   if (d.allowAll !== undefined) return store.put(`access/${gameId}/allowAll`, access.allowAll === true ? null : true).catch(() => toast('Could not save. Check your connection.'));
   if (d.allow) return store.put(`access/${gameId}/allowed/${d.allow}`, access.allowed?.[d.allow] === true ? null : true).catch(() => toast('Could not save. Check your connection.'));
   if (d.resetPhone) {
@@ -1392,6 +1410,11 @@ document.addEventListener('click', e => {
     case 'end': return openSheet({ type: 'confirm-end' });
     case 'options': return openSheet({ type: 'options' });
     case 'who': sheetState = null; return openSheet({ type: 'me' });
+    case 'change-name': {
+      sheetState.editName = true; renderSheet();
+      const el = $('#me-name'); el?.focus(); el?.select();
+      return;
+    }
     case 'none-in': draft.names = []; addHint = null; return render();
     case 'alerts-on': return enableAlerts();
     case 'alerts-off': return runAlert(async () => { await push.disable(store); toast('Alerts turned off on this phone'); });
@@ -1547,6 +1570,7 @@ document.addEventListener('input', e => {
     if (g) { g.name = cleanCourt(e.target.value); saveGroups(); }
     return;
   }
+  if (ds.meName !== undefined) return renderNameHits(e.target.value);
   if (ds.filter !== undefined) {
     hereFilter = e.target.value;
     const f = normName(hereFilter);
