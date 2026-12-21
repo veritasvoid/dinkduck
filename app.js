@@ -67,16 +67,24 @@ let alertStatus = 'off';  // this phone's push alert state, see push.status()
 let alertBusy = false;
 
 // ---------- Theme ----------
-let theme = (() => { try { return localStorage.getItem(THEME_KEY) || 'auto'; } catch { return 'auto'; } })();
-const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
-function applyTheme() {
-  const dark = theme === 'dark' || (theme === 'auto' && darkQuery.matches);
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#1b1715' : '#f6ebda');
-}
+// The rules live in theme.js (loaded in <head> so there's no flash). Auto follows the phone when it
+// switches light/dark on its own, otherwise it goes dark from sunset to sunrise.
+let theme = window.ddTheme?.choice() || 'auto';
+function applyTheme() { window.ddTheme?.apply(theme); }
 function setTheme(t) { theme = t; try { localStorage.setItem(THEME_KEY, t); } catch {} applyTheme(); }
-darkQuery.addEventListener?.('change', applyTheme);
+window.ddTheme?.darkQuery.addEventListener?.('change', applyTheme);
+// Re-check every minute and when the app comes back to the screen, so it flips at sunset while open.
+setInterval(applyTheme, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) applyTheme(); });
 applyTheme();
+function autoHint() {
+  const info = window.ddTheme?.autoInfo();
+  if (!info) return '';
+  if (info.source === 'phone') return 'Auto follows your phone, since it switches light and dark on its own.';
+  if (!info.rise) return 'Auto goes dark from sunset to sunrise.';
+  const t = d => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return `Auto goes dark from sunset to sunrise (sunset ${t(info.set)}, sunrise ${t(info.rise)} today). If your phone switches on its own, Auto follows it instead.`;
+}
 
 // ---------- Roster ----------
 const rosterKey = n => n.trim().toLowerCase().replace(/[.#$\[\]\/\s]+/g, '_').slice(0, 40) || '_';
@@ -597,6 +605,7 @@ function renderSheet() {
       <section class="set">
         <div class="set-h"><span class="b">Appearance</span></div>
         <div class="seg">${[['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => `<button data-theme="${v}" class="${theme === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+        ${theme === 'auto' ? `<p class="xs muted" style="margin-top:8px">${autoHint()}</p>` : ''}
       </section></div>`;
   }
 }
