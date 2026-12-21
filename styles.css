@@ -334,6 +334,7 @@ nav.tabs .glide { border-radius: 28px; }
 
 @keyframes pop { 0% { transform: scale(0.96); opacity: 0; } 100% { transform: none; opacity: 1; } }
 .pop { animation: pop 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.still .pop { animation: none; }
 @media (prefers-reduced-motion: reduce) { .pop, .live i { animation: none; } }
 
 .me-name { color: var(--red); }
