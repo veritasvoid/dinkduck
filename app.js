@@ -397,6 +397,7 @@ function computeBadges(rows, played) {
 }
 
 // ---------- Rendering ----------
+let shownView = null; // the screen last drawn, see render()
 function render(force = false) {
   const active = document.activeElement;
   if (!force && active && $('#view').contains(active) && active.tagName === 'INPUT') { pendingRender = true; return; }
@@ -413,6 +414,10 @@ function render(force = false) {
   document.body.classList.toggle('focus', !!screen);
   document.body.classList.toggle('home', (!screen && tab === 'home') || screen?.kind === 'start');
   document.body.classList.toggle('nogame', !gameId);
+  // Cards pop in when you arrive on a screen, not each time it's redrawn (a switch flipped, a score saved).
+  const view = [gameId, screen?.kind, screen?.gid, tab].join('|');
+  v.classList.toggle('still', view === shownView);
+  shownView = view;
   v.innerHTML = screen ? ({ start: viewStart, here: viewHere, group: viewGroup, setup: viewSetup })[screen.kind]()
     : ({ home: viewHome, live: viewLive, standings: viewStandings, players: viewPlayers })[tab]();
   // The "someone new" sheet keeps what's being typed; it doesn't depend on live data.
