@@ -157,9 +157,11 @@ function defaultRounds(n, courts) {
 }
 
 // ---------- Scheduling ----------
-// Players who always sit out one set round and play every other round (round numbers start at 1).
+// With more than FIXED_SIT_ABOVE here, these players always sit out one set round and play
+// every other round (round numbers start at 1). With that many or fewer, everyone rotates normally.
 const FIXED_SIT_ROUND = { 'jay a': 7 };
-const fixedSits = s => Object.fromEntries(Object.entries(s.players)
+const FIXED_SIT_ABOVE = 8;
+const fixedSits = s => activeIds(s).length <= FIXED_SIT_ABOVE ? {} : Object.fromEntries(Object.entries(s.players)
   .filter(([, p]) => FIXED_SIT_ROUND[(p.name || '').trim().toLowerCase()])
   .map(([id, p]) => [id, FIXED_SIT_ROUND[p.name.trim().toLowerCase()] - 1]));
 // Keeps rounds already on court, re-plans the rest for whoever is here now.
