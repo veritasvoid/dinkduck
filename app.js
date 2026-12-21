@@ -1,5 +1,5 @@
 import { planRounds } from './scheduler.js?v=11';
-import { createStore } from './store.js?v=11';
+import { createStore } from './store.js?v=12';
 import * as push from './push.js?v=12';
 
 // ---------- Constants ----------
@@ -76,70 +76,70 @@ const G = {
 const newGameId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 // ---------- Who can change what ----------
-// Each phone signs in anonymously (store.uid). The phone that starts a game is its organizer and can
-// change anything. Everyone else needs the 6-digit game code (it rides along in the organizer's Share
-// link) and joins as one of the players; then they can score any court and change the lineup
-// (late arrivals, who left, courts, reshuffles). Only the organizer can end or restart the game.
-// The database rules (database.rules.json) enforce the same thing; this just keeps the screens honest.
-const CODES_KEY = 'dinkduck.codes'; // { gameId: { code, day } } for today's games this phone has a code for
-let mySeat = null;        // player id this phone joined the current game as
-let unwatchAccess = [];
-let accessFor = null;     // game id the access setup already ran for
-let seatTried = null;     // last automatic join attempt, so it isn't repeated on every update
-const readCodes = () => { try { return JSON.parse(localStorage.getItem(CODES_KEY) || '{}') || {}; } catch { return {}; } };
-function saveCode(id, code) {
-  try {
-    const c = readCodes();
-    for (const k of Object.keys(c)) if (c[k]?.day !== today()) delete c[k];
-    c[id] = { code, day: today() };
-    localStorage.setItem(CODES_KEY, JSON.stringify(c));
-  } catch {}
-}
-const knownCode = id => { const c = readCodes()[id]; return c && c.day === today() ? c.code : null; };
-const newCode = () => String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, '0');
-const cleanCode = v => String(v || '').replace(/\D/g, '').slice(0, 6);
+// No accounts and no codes. Each phone signs in anonymously (store.uid) and already has a name picked
+// (the chip up top). The phone that starts a game is its organizer and can do anything. On its Players
+// tab the organizer lets players edit one by one, or flips "everyone in this game". A phone whose name
+// is let in can score any court and change the lineup; only the organizer can end or restart the game.
+// Who's allowed lives in dinkduck/access/<game> (public to read):
+//   allowAll: true | allowed/<player>: true   set by the organizer
+//   claims/<player>: uid                       which phone is that player (first phone to pick the name)
+//   phones/<uid>: player                       the same link, the other way round (for the rules)
+//   blocked/<uid>: true                        a phone the organizer unlinked; it can't link again this game
+// The database rules (database.rules.json) enforce all of it; the screens just follow along.
+let access = {};          // dinkduck/access/<current game>
+let unwatchAccess = null;
+let claimTried = null;    // last automatic claim, so it isn't repeated on every update
 const isLocal = () => store?.mode === 'local';
 // Games made before organizers existed have no owner; anyone can change those, as before.
 const isOrganizer = (s = S) => isLocal() || (!!s && (!s.owner || s.owner === store?.uid));
 const inGame = (g, pid) => !!pid && [...g.a, ...g.b].includes(pid);
-const canScore = () => isOrganizer() || !!mySeat;
-const canManage = canScore;
+const isAllowed = pid => !!pid && (access.allowAll === true || access.allowed?.[pid] === true);
+// The player this phone is in the current game: its name is linked to this phone and to nobody else's.
+const myPlayer = () => { const pid = store?.uid && access.phones?.[store.uid]; return pid && access.claims?.[pid] === store.uid ? pid : null; };
+const canManage = () => isOrganizer() || isAllowed(myPlayer());
+const canScore = canManage;
 // Old games get cleared by whoever is allowed to (the organizer, or anyone once a day has passed).
 const mayClear = g => isLocal() || !g.owner || g.owner === store?.uid || (g.createdAt || 0) < Date.now() - 86_400_000;
 const playerByName = n => S && Object.keys(S.players).find(id => S.players[id].name.toLowerCase() === String(n).toLowerCase());
+// Another phone already has this player's name in this game.
+const takenElsewhere = pid => !!pid && !!access.claims?.[pid] && access.claims[pid] !== store?.uid;
 
-function takeSeat(pid, code) {
-  const id = gameId;
-  return store.put(`seats/${id}/${store.uid}`, { player: pid, ...(code ? { code } : {}) })
-    .then(() => { if (id === gameId) { mySeat = pid; if (code) saveCode(id, code); } });
+// Link this phone to the player with its name, if nobody else has. Runs whenever the game, the
+// access list or the phone's name changes. Picking another name moves the link.
+function claimSelf() {
+  if (!S || !S.owner || isLocal() || !store.uid || !access.loaded) return;
+  const pid = me ? playerByName(me) : null;
+  const cur = myPlayer();
+  if (pid === cur && (pid || !access.phones?.[store.uid])) return;
+  if (pid && takenElsewhere(pid)) return;
+  if (access.blocked?.[store.uid]) return;
+  const key = `${gameId}:${pid}:${cur}`;
+  if (claimTried === key) return;
+  claimTried = key;
+  const up = { [`phones/${store.uid}`]: pid || null };
+  if (cur && cur !== pid) up[`claims/${cur}`] = null;
+  if (pid) up[`claims/${pid}`] = store.uid;
+  store.update(`access/${gameId}`, up).catch(e => console.warn('could not link this phone', e));
 }
-// Join automatically when this phone's name is in the game and it has the code (or started the game).
-function autoSeat() {
-  if (!S || isLocal() || !store.uid || !S.owner || !me) return;
+function watchAccess() {
+  if (unwatchAccess || !gameId || isLocal() || !store?.uid) return;
+  const id = gameId;
+  unwatchAccess = store.watch(`access/${id}`, v => {
+    if (id !== gameId) return;
+    access = { ...(v || {}), loaded: true };
+    claimSelf();
+    render();
+  });
+}
+// What a phone that can't edit should be told.
+function lockedReason() {
+  if (!me) return 'Pick your name (top right) so the organizer can let you edit.';
   const pid = playerByName(me);
-  if (!pid || pid === mySeat) return;
-  const code = S.owner === store.uid ? null : knownCode(gameId);
-  if (S.owner !== store.uid && !code) return;
-  const key = `${gameId}:${pid}:${code}`;
-  if (seatTried === key) return;
-  seatTried = key;
-  takeSeat(pid, code).then(() => render()).catch(e => console.warn('join failed', e));
-}
-// Runs once per game: the organizer's phone makes sure the game has a code; everyone watches their seat.
-function setupAccess() {
-  if (!S || isLocal() || !store.uid || accessFor === gameId) return;
-  const id = gameId;
-  accessFor = id;
-  unwatchAccess.push(store.watch(`seats/${id}/${store.uid}`, v => { if (id === gameId) { mySeat = v?.player || null; render(); } }));
-  if (S.owner === store.uid) {
-    unwatchAccess.push(store.watch(`codes/${id}`, v => {
-      if (id !== gameId) return;
-      if (typeof v === 'string') { if (v !== knownCode(id)) { saveCode(id, v); render(); } return; }
-      const c = knownCode(id) || newCode();
-      saveCode(id, c);
-      store.put(`codes/${id}`, c).catch(e => console.warn('code save failed', e));
-    }));
-  }
+  if (!pid) return `${me} isn't in this game, so you can watch but not edit.`;
+  if (access.blocked?.[store.uid]) return 'The organizer unlinked this phone from this game, so you can watch but not edit.';
+  if (takenElsewhere(pid)) return `${me} is already linked to another phone in this game. Ask the organizer to tap “Reset phone” next to your name.`;
+  if (!isAllowed(pid)) return 'The organizer hasn\'t let you edit yet. They can do it on their Players tab.';
+  return 'Hang on, linking this phone…';
 }
 const todaysGames = () => Object.entries(games).filter(([, g]) => g && g.day === today() && g.players)
   .map(([id, g]) => ({ id, ...normalize(structuredClone(g)) })).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
@@ -641,7 +641,8 @@ function viewPlayers() {
   <section>
     <div class="card"><ul class="plist">${ids.map((id, i) => {
       const p = S.players[id], r = byId[id] || { gp: 0, sits: 0 };
-      return `<li class="${p.active ? '' : 'gone'}"><span class="num">${i + 1}</span><span class="nm">${esc(p.name)}<div class="xs muted" style="font-weight:500">${r.gp} played · ${r.sits} sat</div></span>
+      return `<li class="${p.active ? '' : 'gone'}"><span class="num">${i + 1}</span><span class="nm">${esc(p.name)}<div class="xs muted" style="font-weight:500">${r.gp} played · ${r.sits} sat</div>${editInfo(id)}</span>
+        ${editChip(id)}
         ${org ? `<button class="toggle ${p.active ? '' : 'off'}" data-toggle="${id}">${p.active ? 'Here' : 'Left'}</button>` : `<span class="xs muted">${p.active ? 'Here' : 'Left'}</span>`}</li>`;
     }).join('')}</ul></div>
     ${org ? '<p class="xs muted" style="margin:8px 4px 0">Tap “Here” when someone leaves early. Their upcoming games get re-planned.</p>' : ''}
@@ -658,19 +659,34 @@ function viewPlayers() {
   </section>`}`;
 }
 
-// Players tab: the organizer sees the game code; everyone else sees what they can do and how to join.
+// Organizer's view of each player: can they edit, and is their phone linked?
+const ownerView = () => !isLocal() && !!S?.owner && S.owner === store?.uid;
+function editInfo(id) {
+  if (!ownerView()) return '';
+  const linked = access.claims?.[id];
+  const line = t => `<div class="xs muted edit-info">${t}</div>`;
+  if (linked === store.uid) return line('This phone');
+  if (!isAllowed(id)) return '';
+  return line(linked ? `On their phone · <button class="linkish" data-reset-phone="${esc(id)}">Reset phone</button>` : 'Hasn\'t opened the game on their phone yet');
+}
+function editChip(id) {
+  if (!ownerView() || access.allowAll === true || access.claims?.[id] === store.uid) return '';
+  const on = access.allowed?.[id] === true;
+  return `<button class="chip ${on ? 'sel' : 'ghost'} can-edit" data-allow="${esc(id)}" aria-pressed="${on}">${on ? '✓ Can edit' : 'Can edit'}</button>`;
+}
+
+// Players tab: the organizer chooses who can edit; everyone else sees where they stand.
 function accessCard() {
   if (isLocal() || !S.owner) return '';
   if (S.owner === store.uid) {
-    const code = knownCode(gameId);
-    return `<section><div class="card pad"><div class="caps">Game code</div>
-      <div class="xl b code" style="margin-top:8px">${code ? `${code.slice(0, 3)} ${code.slice(3)}` : '…'}</div>
-      <p class="xs muted" style="margin:8px 0 0">Players need this code (or your Share link, which has it) to enter scores and change the lineup. Only this phone can end or restart the game.</p></div></section>`;
+    const all = access.allowAll === true;
+    return `<section><div class="card pad">
+      <div class="set-h" style="margin:0"><span class="b">Let everyone in this game edit</span>
+        <button class="toggle ${all ? '' : 'off'}" data-allow-all aria-pressed="${all}">${all ? 'On' : 'Off'}</button></div>
+      <p class="xs muted" style="margin:8px 0 0">${all ? 'Every player can enter scores and change the lineup from their own phone.' : 'Or tap “Can edit” next to the players who run things.'} They just need their name picked in the app. People not in the game can only watch. Only your phone can end or restart the game.</p>
+    </div></section>`;
   }
-  const meP = mySeat && S.players[mySeat];
-  return `<section><div class="note">${meP
-    ? `You joined as <b>${esc(meP.name)}</b>. You can enter and fix scores on any court and change the lineup below.`
-    : 'Only players in this game can enter scores or change the lineup. Tap any game to join with the game code from the organizer.'}</div></section>`;
+  return `<section><div class="note">${canManage() ? 'You can enter scores on any court and change the lineup.' : esc(lockedReason())}</div></section>`;
 }
 
 // ---------- Sheets ----------
@@ -717,26 +733,11 @@ function renderSheet() {
       </div>
     </div>`;
     if (focused) { const el = sh.querySelector(`input[data-side="${focused}"]`); if (el) { el.focus(); const v = el.value; el.setSelectionRange(v.length, v.length); } }
-  } else if (sheetState.type === 'join') {
-    const { ri, gi } = sheetState;
-    const g = S?.rounds?.[ri]?.games?.[gi];
-    if (!g) return closeSheet();
-    const close = '<button class="x" data-act="close" aria-label="Close">✕</button>';
-    const head = t => `<div class="sheet-h"><div><div class="caps">Round ${ri + 1} · Court ${g.court}</div><div class="lg b" style="margin-top:4px">${t}</div></div>${close}</div>`;
-    const who = Object.keys(S.players).filter(id => S.players[id].active !== false || inGame(g, id))
-      .sort((x, y) => S.players[x].order - S.players[y].order);
-    const needCode = !knownCode(gameId);
-    const pick = sheetState.pick;
-    sh.innerHTML = `<div class="wrap"><div class="grab"></div>${head('Join to keep score')}
-      <p class="muted" style="margin-top:0">Only players in this game can enter scores. Which one are you?</p>
-      <div class="chips">${who.map(id => `<button class="chip ${pick === id ? 'sel' : 'ghost'}" data-join-pick="${esc(id)}">${esc(name(id))}</button>`).join('')}</div>
-      <form data-form="join" style="margin-top:16px">
-        ${needCode ? `<label class="caps" for="join-code">Game code</label>
-        <div class="field"><input id="join-code" name="c" inputmode="numeric" pattern="[0-9]*" maxlength="7" placeholder="6 digits from the organizer" value="${esc(sheetState.code || '')}" autocomplete="one-time-code"></div>
-        <p class="xs muted" style="margin:8px 4px 0">The organizer's Players tab shows it. Opening their Share link fills it in.</p>` : ''}
-        <div id="join-problem">${sheetState.problem ? `<div class="note red" style="margin-top:12px">${esc(sheetState.problem)}</div>` : ''}</div>
-        <div class="stack" style="margin-top:20px"><button class="btn" type="submit" ${pick ? '' : 'disabled'}>${pick ? `Join as ${esc(name(pick))}` : 'Pick your name'}</button></div>
-      </form></div>`;
+  } else if (sheetState.type === 'locked') {
+    sh.innerHTML = `<div class="wrap"><div class="grab"></div>
+      <div class="sheet-h"><div><div class="lg b">Watching only</div></div><button class="x" data-act="close" aria-label="Close">✕</button></div>
+      <p class="muted" style="margin-top:0">${esc(lockedReason())}</p>
+      <div class="stack">${me ? '' : '<button class="btn" data-act="who">Pick your name</button>'}<button class="btn plain" data-act="close">OK</button></div></div>`;
   } else if (sheetState.type === 'confirm-end') {
     sh.innerHTML = `<div class="wrap"><div class="grab"></div>
       <div class="lg b">End the day or start over?</div>
@@ -856,7 +857,6 @@ function startGame() {
   rememberPlayers(names);
   document.activeElement?.blur();
   const id = newGameId();
-  if (!isLocal()) saveCode(id, newCode()); // the organizer's phone saves it to the database once the game is open
   store.transact(`games/${id}`, cur => (cur ? undefined : s))
     .then(() => { draft.names = []; openGame(id); tab = 'live'; render(true); window.scrollTo(0, 0); toast('Game on!'); push.nudge(id); })
     .catch(e => { console.error(e); toast('Could not save. Check your connection.'); });
@@ -881,8 +881,14 @@ document.addEventListener('click', e => {
   if (d.courts) { draft.courts = +d.courts; return render(); }
   if (d.del) { draft.names.splice(+d.del, 1); return render(); }
   if (t.id === 'me-chip') return openSheet({ type: 'me' });
-  if (d.me) { setMe(d.me); push.refresh(store, me, gameId); autoSeat(); renderSheet(); render(true); return; }
-  if (d.joinPick) { sheetState.pick = d.joinPick; sheetState.problem = null; return renderSheet(); }
+  if (d.me) { setMe(d.me); push.refresh(store, me, gameId); claimSelf(); renderSheet(); render(true); return; }
+  if (d.allowAll !== undefined) return store.put(`access/${gameId}/allowAll`, access.allowAll === true ? null : true).catch(() => toast('Could not save. Check your connection.'));
+  if (d.allow) return store.put(`access/${gameId}/allowed/${d.allow}`, access.allowed?.[d.allow] === true ? null : true).catch(() => toast('Could not save. Check your connection.'));
+  if (d.resetPhone) {
+    const pid = d.resetPhone, uid = access.claims?.[pid];
+    return store.update(`access/${gameId}`, { [`claims/${pid}`]: null, ...(uid ? { [`phones/${uid}`]: null, [`blocked/${uid}`]: true } : {}) })
+      .then(() => toast(`Unlinked. The next phone that picks ${name(pid)} gets it.`)).catch(() => toast('Could not save. Check your connection.'));
+  }
   if (d.pick) {
     const i = draft.names.findIndex(x => x.toLowerCase() === d.pick.toLowerCase());
     if (i === -1) draft.names.push(d.pick); else draft.names.splice(i, 1);
@@ -905,8 +911,7 @@ document.addEventListener('click', e => {
     const [ri, gi] = d.score.split(':').map(Number);
     const g = S?.rounds?.[ri]?.games?.[gi];
     if (!g) return;
-    if (canScore()) return openSheet({ type: 'score', ri, gi });
-    return openSheet({ type: 'join', ri, gi, pick: playerByName(me) || null, code: '' });
+    return openSheet(canScore() ? { type: 'score', ri, gi } : { type: 'locked' });
   }
   if (d.bump) { const [side, by] = d.bump.split(':'); sheetState[side] = Math.max(0, Math.min(99, (sheetState[side] ?? 0) + +by)); sheetState.force = false; return renderSheet(); }
   if (d.eleven) {
@@ -931,7 +936,7 @@ document.addEventListener('click', e => {
     case 'reshuffle': return mutate(s => (s ? replan(s, { includeCurrent: !anyScore(s.rounds) }) : undefined), 'Rounds reshuffled');
     case 'reshuffle-current': return mutate(s => (s ? replan(s, { includeCurrent: true }) : undefined), 'Round reshuffled');
     case 'end': return openSheet({ type: 'confirm-end' });
-    case 'who': return openSheet({ type: 'me' });
+    case 'who': sheetState = null; return openSheet({ type: 'me' });
     case 'all-in': {
       const have = new Set(draft.names.map(x => x.toLowerCase()));
       draft.names.push(...rosterList().map(p => p.name).filter(x => !have.has(x.toLowerCase())));
@@ -985,37 +990,13 @@ function saveScore() {
 }
 const denied = () => (navigator.onLine === false ? 'Could not save. Check your connection.' : 'Could not save. Only players in this game can enter scores.');
 
-// Joining from the "Join to keep score" sheet.
-function joinGame() {
-  const st = sheetState;
-  if (!st || st.type !== 'join' || !st.pick || st.busy) return;
-  const code = knownCode(gameId) || cleanCode(st.code);
-  if (code.length !== 6) { st.problem = 'Enter the 6-digit game code.'; return renderSheet(); }
-  st.busy = true;
-  const { ri, gi, pick } = st;
-  takeSeat(pick, code).then(() => {
-    setMe(name(pick)); push.refresh(store, me, gameId);
-    toast(`Joined as ${name(pick)}`);
-    sheetState = null;
-    openSheet({ type: 'score', ri, gi });
-    render(true);
-  }).catch(() => {
-    st.busy = false;
-    st.problem = navigator.onLine === false ? 'You look offline. Try again in a moment.' : 'That code didn\'t work. Check it with the organizer.';
-    if (knownCode(gameId) === code && !cleanCode(st.code)) { try { const c = readCodes(); delete c[gameId]; localStorage.setItem(CODES_KEY, JSON.stringify(c)); } catch {} }
-    if (sheetState === st) renderSheet();
-  });
-}
-
-// Ending a game also removes its code and this phone's seat.
+// Ending a game also removes who could edit it.
 function clearGame(id) {
   if (isLocal()) return store.put(`games/${id}`, null);
-  return Promise.all([store.put(`codes/${id}`, null), store.uid ? store.put(`seats/${id}/${store.uid}`, null) : null].map(p => p && p.catch(() => {})))
-    .then(() => store.put(`games/${id}`, null));
+  return store.put(`access/${id}`, null).catch(() => {}).then(() => store.put(`games/${id}`, null));
 }
 
 document.addEventListener('input', e => {
-  if (e.target.id === 'join-code' && sheetState?.type === 'join') { sheetState.code = e.target.value; return; }
   const side = e.target.dataset?.side;
   if (side && sheetState) {
     const v = e.target.value.replace(/\D/g, '').slice(0, 2);
@@ -1039,7 +1020,6 @@ document.addEventListener('keydown', e => {
 document.addEventListener('submit', e => {
   e.preventDefault();
   const f = e.target, kind = f.dataset.form;
-  if (kind === 'join') return joinGame();
   const input = f.querySelector('input'), raw = input.value;
   if (kind === 'draft-add') {
     const known = Object.fromEntries(rosterList().map(p => [p.name.toLowerCase(), p.name]));
@@ -1054,7 +1034,7 @@ document.addEventListener('submit', e => {
     render(true);
     if (courtEdit) $('#add-court')?.focus();
   } else if (kind === 'me') {
-    if (raw.trim()) { setMe(raw); push.refresh(store, me, gameId); autoSeat(); closeSheet(); render(true); }
+    if (raw.trim()) { setMe(raw); push.refresh(store, me, gameId); claimSelf(); closeSheet(); render(true); }
   } else if (kind === 'late-add') {
     const add = splitNames(raw);
     input.value = ''; input.blur();
@@ -1099,13 +1079,13 @@ function cleanupOldGames() {
 function setUrlGame(id) {
   const u = new URL(location.href);
   if (id) u.searchParams.set('game', id); else u.searchParams.delete('game');
-  u.searchParams.delete('code'); // the code is saved on the phone; keep it out of screenshots of the address bar
+  u.searchParams.delete('code'); // links from the short-lived game-code version
   history.replaceState(null, '', u);
 }
 function openGame(id) {
   if (unwatchGame) { unwatchGame(); unwatchGame = null; }
-  unwatchAccess.forEach(f => f()); unwatchAccess = [];
-  mySeat = null; accessFor = null; seatTried = null;
+  if (unwatchAccess) { unwatchAccess(); unwatchAccess = null; }
+  access = {}; claimTried = null;
   gameId = id || null;
   S = null; hadSession = false;
   setUrlGame(gameId);
@@ -1127,8 +1107,8 @@ function openGame(id) {
     }
     seen = true;
     const changedShape = !hadSession; hadSession = true;
-    setupAccess();
-    autoSeat();
+    watchAccess();
+    claimSelf();
     render(changedShape);
     extendSoon();
   });
@@ -1137,9 +1117,7 @@ async function shareGame() {
   const url = new URL(location.href);
   url.search = ''; url.hash = '';
   url.searchParams.set('game', gameId);
-  const code = !isLocal() && S?.owner && (S.owner === store.uid || mySeat) ? knownCode(gameId) : null;
-  if (code) url.searchParams.set('code', code);
-  const text = code ? `Dink&Duck game at ${S?.location || 'the courts'}. Open it to follow along and enter your scores.` : `Dink&Duck game at ${S?.location || 'the courts'}`;
+  const text = `Dink&Duck game at ${S?.location || 'the courts'}`;
   try {
     if (navigator.share) { await navigator.share({ title: 'Dink&Duck', text, url: url.href }); return; }
   } catch (e) { if (e.name === 'AbortError') return; }
@@ -1160,7 +1138,6 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
   // A ?game= link wins; otherwise reopen the game this phone followed earlier today.
   const params = new URL(location.href).searchParams;
   const fromUrl = params.get('game');
-  if (fromUrl && /^[\w-]{4,40}$/.test(fromUrl) && /^\d{6}$/.test(params.get('code') || '')) saveCode(fromUrl, params.get('code'));
   let last = null;
   try { last = JSON.parse(localStorage.getItem(GAME_KEY) || 'null'); } catch {}
   const start = fromUrl && /^[\w-]{4,40}$/.test(fromUrl) ? fromUrl : last && last.day === today() ? last.id : null;

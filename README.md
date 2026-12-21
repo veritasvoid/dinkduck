@@ -7,7 +7,7 @@ Popcorn-style pickleball round robin for the crew. Dedicated to Greg, the only g
 - Several games at once: the home screen lists every game running today (location, players, round);
   tap one to follow it or start your own. A `?game=<id>` link (Share link button) jumps straight in
 - Live rounds, upcoming matchups, sit-outs and scores on everyone's phone
-- Only players in a game (who joined with its code) and the organizer can enter scores or change the lineup; each score
+- The organizer lets players edit (one by one, or everyone in the game); others can only watch. Each score
   shows who entered it. Everyone can still watch. See "Who can change what" below
 - Fair rotation: sit-outs spread evenly, no repeat partners when possible, opponents balanced
   (9 players on 2 courts over 9 rounds gets the perfect schedule)
@@ -44,26 +44,30 @@ the Rules tab again and publish.
 
 ## Who can change what
 
-There are no accounts. Each phone signs in to Firebase anonymously (a private id kept on the phone).
+No accounts and no codes. Each phone signs in to Firebase anonymously in the background and already
+has a name picked (the name button at the top right, the same one used for alerts).
 
-- **Organizer:** the phone that started the game. It can do everything, including ending or restarting it. Its Players tab shows the game's 6-digit **game code**.
-- **Players:** open the organizer's **Share link** (it carries the code) or type the code when they first
-  tap a game, and pick their name. From then on they can enter and fix the score of any court in that
-  game and change the lineup (late arrivals, who left, courts, reshuffles), so a few players can run
-  things for everyone. Only the organizer can end or restart the game. Phones whose saved name is in the game join on their own once they have the code.
-- **Everyone else** can watch the rounds and standings but can't change anything.
+- **Organizer:** the phone that started the game. It can do everything, and it's the only one that can
+  end or restart the game.
+- **Letting players edit:** on the organizer's Players tab, tap **Can edit** next to the players who run
+  things, or turn on **Let everyone in this game edit**. Those players can enter and fix scores on any
+  court and change the lineup (late arrivals, who left, courts, reshuffles) from their own phone.
+- **Everyone else** (not let in, or not in the game) can watch but not change anything.
 
-The database rules enforce this, not just the screens. Games started before this change have no
-organizer and stay open to anyone until they clear at midnight.
+A phone is linked to a player when it opens the game with that player's name picked. **Two phones with
+the same name:** the first phone to open the game as that player gets it; the second can only watch and
+is told the name is taken. If that's the wrong phone (someone picked your name, or you switched
+phones), the organizer taps **Reset phone** next to that player: the old phone is unlinked for the rest
+of the game and the next phone that opens the game with that name gets it.
 
-One catch: "this phone" means this browser. If the organizer starts the game in Safari and then opens the
-home screen app (or clears website data), that's a different phone to Firebase and it won't be the
-organizer of that game.
+The database rules enforce this, not just the screens. Games started before an update keep working
+until they clear at midnight.
 
-**One-time Firebase setup:** console.firebase.google.com > Build > Authentication > Get started >
-Sign-in method > Anonymous > Enable > Save. Then publish the new `database.rules.json` (Realtime Database >
-Rules). Do both right before or right after this version goes live, not mid-game: the old app can't write
-under the new rules, and the new app can't sign in until Anonymous is on.
+"This phone" means this browser: Safari and the home screen app count as different phones, so start
+and run a game from the home screen app.
+
+Firebase needs **Anonymous** turned on under Authentication > Sign-in method (done), and the rules in
+`database.rules.json` published whenever they change.
 
 ## Push alerts setup (Cloudflare Worker, free)
 

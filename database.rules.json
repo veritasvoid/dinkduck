@@ -6,7 +6,7 @@
       "games": {
         ".read": true,
         "$game": {
-          ".write": "auth != null && ((!data.exists() && newData.child('owner').val() == auth.uid) || (data.exists() && data.child('owner').val() == auth.uid) || (data.exists() && !data.child('owner').exists() && !newData.child('owner').exists()) || (data.exists() && !newData.exists() && data.child('createdAt').val() < now - 86400000) || (data.exists() && newData.exists() && data.child('owner').exists() && root.child('dinkduck/seats/' + $game + '/' + auth.uid + '/player').exists()))",
+          ".write": "auth != null && ((!data.exists() && newData.child('owner').val() == auth.uid) || (data.exists() && data.child('owner').val() == auth.uid) || (data.exists() && !data.child('owner').exists() && !newData.child('owner').exists()) || (data.exists() && !newData.exists() && data.child('createdAt').val() < now - 86400000) || (data.exists() && newData.exists() && data.child('owner').exists() && root.child('dinkduck/access/' + $game + '/phones/' + auth.uid).exists() && root.child('dinkduck/access/' + $game + '/claims/' + root.child('dinkduck/access/' + $game + '/phones/' + auth.uid).val()).val() == auth.uid && (root.child('dinkduck/access/' + $game + '/allowAll').val() == true || root.child('dinkduck/access/' + $game + '/allowed/' + root.child('dinkduck/access/' + $game + '/phones/' + auth.uid).val()).val() == true)))",
           ".validate": "newData.hasChildren(['day', 'players']) && $game.matches(/^[a-z0-9-]{4,40}$/)",
           "day": {
             ".validate": "newData.isString() && newData.val().length == 10"
@@ -65,28 +65,37 @@
           }
         }
       },
-      "codes": {
+      "access": {
         "$game": {
-          ".read": "auth != null && root.child('dinkduck/games/' + $game + '/owner').val() == auth.uid",
+          ".read": true,
           ".write": "auth != null && (root.child('dinkduck/games/' + $game + '/owner').val() == auth.uid || (!newData.exists() && !root.child('dinkduck/games/' + $game).exists()))",
-          ".validate": "newData.isString() && newData.val().matches(/^[0-9]{6}$/)"
-        }
-      },
-      "seats": {
-        "$game": {
-          "$uid": {
-            ".read": "auth != null && auth.uid == $uid",
-            ".write": "auth != null && auth.uid == $uid && (!newData.exists() || root.child('dinkduck/games/' + $game + '/owner').val() == auth.uid || (root.child('dinkduck/codes/' + $game).exists() && newData.child('code').val() == root.child('dinkduck/codes/' + $game).val()))",
-            ".validate": "newData.hasChildren(['player']) && root.child('dinkduck/games/' + $game + '/players/' + newData.child('player').val()).exists()",
-            "player": {
-              ".validate": "newData.isString() && newData.val().length <= 40"
-            },
-            "code": {
-              ".validate": "newData.isString() && newData.val().length <= 10"
-            },
-            "$other": {
-              ".validate": false
+          "allowAll": {
+            ".validate": "newData.val() == true"
+          },
+          "allowed": {
+            "$pid": {
+              ".validate": "newData.val() == true && root.child('dinkduck/games/' + $game + '/players/' + $pid).exists()"
             }
+          },
+          "claims": {
+            "$pid": {
+              ".write": "auth != null && !root.child('dinkduck/access/' + $game + '/blocked/' + auth.uid).exists() && ((!data.exists() && newData.val() == auth.uid) || (data.val() == auth.uid && !newData.exists()))",
+              ".validate": "newData.isString() && root.child('dinkduck/games/' + $game + '/players/' + $pid).exists()"
+            }
+          },
+          "phones": {
+            "$uid": {
+              ".write": "auth != null && auth.uid == $uid && !root.child('dinkduck/access/' + $game + '/blocked/' + auth.uid).exists()",
+              ".validate": "newData.isString() && root.child('dinkduck/games/' + $game + '/players/' + newData.val()).exists()"
+            }
+          },
+          "blocked": {
+            "$uid": {
+              ".validate": "newData.val() == true"
+            }
+          },
+          "$other": {
+            ".validate": false
           }
         }
       },
