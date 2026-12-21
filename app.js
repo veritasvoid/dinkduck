@@ -8,6 +8,7 @@ const ME_KEY = 'dinkduck.me'; // kept on this phone forever, survives the midnig
 const THEME_KEY = 'dinkduck.theme'; // 'auto' | 'light' | 'dark', per phone
 const COURTS_KEY = 'dinkduck.courts'; // the places this phone plays at, kept on the phone only
 const COURT_MAX = 40;
+const GROUPS_KEY = 'dinkduck.mygroups'; // this organizer's groups of players, kept on the phone only
 const LOOKAHEAD = 3; // always keep at least this many upcoming rounds planned
 
 // ---------- Helpers ----------
@@ -60,7 +61,42 @@ const saveCourts = () => { try { localStorage.setItem(COURTS_KEY, JSON.stringify
 const cleanCourt = n => String(n || '').trim().replace(/\s+/g, ' ').slice(0, COURT_MAX);
 const courtIndex = n => courts.findIndex(c => c.toLowerCase() === n.toLowerCase());
 let courtEdit = false;    // setup screen: rename / remove courts
-let draft = { location: courts[0] || '', courts: 2, rounds: null, names: [] };
+let draft = { location: courts[0] || '', courts: 2, rounds: null, names: [], name: '', groupId: null };
+
+// ---------- My groups ----------
+// Each organizer keeps their own groups on this phone, the same way as courts: a name, the usual
+// place and number of courts, and everyone in it with the day they last played. Nothing about a
+// group goes to the database. "Send a copy" passes a group to another phone inside a link.
+function cleanPerson(n) { return String(n ?? '').trim().replace(/\s+/g, ' ').slice(0, 30); }
+function newGroupId() { return 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5); }
+function cleanGroup(g) {
+  const seen = new Set(), players = [];
+  for (const p of Array.isArray(g?.players) ? g.players : []) {
+    const n = cleanPerson(typeof p === 'string' ? p : p?.name);
+    if (!n || seen.has(normName(n))) continue;
+    seen.add(normName(n));
+    players.push({ name: n, last: typeof p?.last === 'string' && /^\d{4}-\d\d-\d\d$/.test(p.last) ? p.last : null });
+  }
+  return {
+    id: String(g?.id || '').replace(/[^\w-]/g, '').slice(0, 24) || newGroupId(),
+    name: cleanCourt(g?.name), place: cleanCourt(g?.place), courts: [1, 2, 3, 4].includes(+g?.courts) ? +g.courts : 2, players,
+  };
+}
+let groups = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(GROUPS_KEY) || '[]');
+    return Array.isArray(saved) ? saved.filter(g => g && typeof g === 'object').map(cleanGroup) : [];
+  } catch { return []; }
+})();
+const saveGroups = () => { try { localStorage.setItem(GROUPS_KEY, JSON.stringify(groups)); } catch {} };
+const findGroup = id => groups.find(g => g.id === id) || null;
+// Most recent players first, so the usual crowd is at the top of a big group.
+const sortedPlayers = g => [...g.players].sort((a, b) => (b.last || '').localeCompare(a.last || '') || a.name.localeCompare(b.name));
+const inGroup = (g, n) => g.players.find(p => sameName(p.name, n));
+let screen = null;        // full-screen step before a game: { kind: 'here' | 'group', gid, from }
+let hereFilter = '';      // "Find a name" on the Who's here screen
+let placeOpen = false;    // Who's here: place and courts picker shown
+let groupHint = null;     // group page: a name that's already in the group
 let sheetState = null;
 let pendingRender = false;
 let me = (() => { try { return localStorage.getItem(ME_KEY) || ''; } catch { return ''; } })();
@@ -143,7 +179,19 @@ function lockedReason() {
 }
 const todaysGames = () => Object.entries(games).filter(([, g]) => g && g.day === today() && g.players)
   .map(([id, g]) => ({ id, ...normalize(structuredClone(g)) })).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-// Player names live only inside a game: nothing is saved for future games.
+// A game's name: what the organizer called it, else where it is (games from before names existed).
+const gameTitle = g => g?.name || g?.location || 'Game';
+// A new game is named after its group (or place). If a game with that name is already on today,
+// the organizer's name is added ("Barney Farms (Ronnie)"), else a number.
+function defaultGameName(base) {
+  base = cleanCourt(base) || 'Game';
+  const clash = n => todaysGames().some(g => sameName(gameTitle(g), n));
+  if (!clash(base)) return base;
+  if (me) { const n = cleanCourt(`${base} (${me})`); if (!clash(n)) return n; }
+  for (let k = 2; k < 100; k++) { const n = cleanCourt(`${base} ${k}`); if (!clash(n)) return n; }
+  return base;
+}
+// Player names live in the game, and in the organizer's groups on their own phone.
 let addHint = null;       // setup screen: { name } when the typed name is already on the list
 let lateHint = null;      // Players tab: the same for a late arrival
 let alertStatus = 'off';  // this phone's push alert state, see push.status()
@@ -344,13 +392,16 @@ function render(force = false) {
   pendingRender = false;
   document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   const n = todaysGames().length;
-  $('#where').textContent = S ? S.location : n ? `${n} game${n === 1 ? '' : 's'} today` : 'No game yet today';
+  $('#where').textContent = S ? gameTitle(S) : n ? `${n} game${n === 1 ? '' : 's'} today` : 'No game yet today';
   const meChip = $('#me-chip');
   meChip.textContent = me ? me : 'Pick name';
   meChip.classList.toggle('sel', !!me);
   const v = $('#view');
-  v.innerHTML = ({ live: viewLive, standings: viewStandings, players: viewPlayers })[tab]();
-  if (sheetState) renderSheet();
+  if (screen && S) screen = null;
+  document.body.classList.toggle('focus', !!screen);
+  v.innerHTML = screen ? (screen.kind === 'here' ? viewHere() : viewGroup()) : ({ live: viewLive, standings: viewStandings, players: viewPlayers })[tab]();
+  // The "someone new" sheet keeps what's being typed; it doesn't depend on live data.
+  if (sheetState && sheetState.type !== 'newp' && sheetState.type !== 'paste') renderSheet();
 }
 
 function teamNames(ids) { return ids.map(id => `<div>${nm(id)}</div>`).join(''); }
@@ -375,35 +426,156 @@ function emptyState() {
   <div class="empty">
     <img src="icons/logo-512.png" alt="">
     <div class="lg b">No game on yet today</div>
-    <p class="muted">Set up the courts and the crew, and everyone with the link sees the rounds live.</p>
+    <p class="muted">Make a group for each crew you play with. Then starting a game is just ticking who's here.</p>
   </div>
-  <button class="btn" data-act="new-game">Start a game</button>`;
+  <div class="stack">
+    <button class="btn" data-act="group-new">Make a group</button>
+    <button class="btn plain" data-act="new-game">Start a one-off game</button>
+    <button class="btn plain" data-act="group-paste">Add a group someone sent you</button>
+  </div>`;
 }
 
-// Home: every game running today. Tap one to follow it, or start your own.
+const CHEVRON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
+function groupCard(g) {
+  const n = g.players.length;
+  const bits = [`${n} player${n === 1 ? '' : 's'}`, sameName(g.place, g.name) ? '' : g.place, `${g.courts} court${g.courts === 1 ? '' : 's'}`].filter(Boolean);
+  return `<button class="card grp pop" data-group-start="${esc(g.id)}" aria-label="Start a game with ${esc(g.name)}">
+    <span class="t"><span class="lg b">${esc(g.name)}</span><span class="muted">${esc(bits.join(' · '))}</span></span>
+    <span class="go">${CHEVRON}</span>
+  </button>`;
+}
+
+function lobbyCard(g) {
+  const players = Object.values(g.players);
+  const here = players.filter(p => p.active !== false).length;
+  const ci = currentIndex(g.rounds);
+  const mineHere = me && players.some(p => sameName(p.name, me));
+  const bits = [g.host ? `Run by <b>${esc(g.host)}</b>` : '', `Round <b>${Math.min(ci + 1, Math.max(g.rounds.length, 1))}</b>`,
+    `<b>${here}</b> players`, `<b>${g.courts}</b> court${g.courts === 1 ? '' : 's'}`].filter(Boolean);
+  return `
+    <button class="card lobby-game pop" data-open="${esc(g.id)}">
+      <div class="lg-top"><span class="live caps"><i></i>Live</span>${mineHere ? '<span class="pill green">You\'re in this one</span>' : `<span class="xs muted">Started ${g.createdAt ? clock(g.createdAt) : 'today'}</span>`}</div>
+      <div class="lg b" style="margin-top:8px">${esc(gameTitle(g))}</div>
+      <div class="lg-meta">${bits.map(b => `<span>${b}</span>`).join('')}</div>
+      <div class="lg-names xs muted">${players.slice(0, 8).map(p => esc(p.name)).join(', ')}${players.length > 8 ? ` +${players.length - 8}` : ''}</div>
+    </button>`;
+}
+
+// Today's games, listed under the place they're at, so two games at Barney Farms are easy to tell apart.
+function gamesByPlace(list) {
+  const places = [...new Set(list.map(g => g.location || ''))];
+  return places.map(p => `<div class="caps place-h">${p ? `At ${esc(p)}` : 'Other games'}</div>
+    <div class="stack">${list.filter(g => (g.location || '') === p).map(lobbyCard).join('')}</div>`).join('');
+}
+
+// Home: your groups (tap one to start), then every game running today.
 function viewLobby() {
   const list = todaysGames();
-  if (!list.length) return emptyState();
+  if (!list.length && !groups.length) return emptyState();
+  const running = list.length ? `<section>
+    <div class="sec-h"><span class="caps">Games today</span><span class="xs muted">${list.length} running · tap to watch</span></div>
+    ${gamesByPlace(list)}</section>` : '';
+  if (!groups.length) return `
+  ${running}
+  <section class="stack"><button class="btn" data-act="new-game">Start a new game</button>
+    <button class="btn plain" data-act="group-new">Make a group</button>
+    <p class="xs muted" style="margin:0 4px;text-align:center">A group remembers your crew, so next time you just tick who's here.</p></section>`;
   return `
-  <div class="hero"><div><div class="caps">Today</div><div class="xl b" style="margin-top:8px">Live games</div></div><div class="muted">${list.length} running</div></div>
-  <section class="stack">${list.map(g => {
-    const players = Object.values(g.players);
-    const here = players.filter(p => p.active !== false).length;
-    const ci = currentIndex(g.rounds);
-    const mineHere = me && players.some(p => p.name.toLowerCase() === me.toLowerCase());
-    return `
-    <button class="card lobby-game pop" data-open="${esc(g.id)}">
-      <div class="lg-top"><span class="live caps"><i></i>Live</span><span class="xs muted">Started ${g.createdAt ? clock(g.createdAt) : 'today'}</span></div>
-      <div class="lg b" style="margin-top:8px">${esc(g.location)}</div>
-      <div class="lg-meta">
-        <span><b>${here}</b> players</span><span><b>${g.courts}</b> court${g.courts === 1 ? '' : 's'}</span><span>Round <b>${Math.min(ci + 1, Math.max(g.rounds.length, 1))}</b></span>
-      </div>
-      <div class="lg-names xs muted">${players.slice(0, 8).map(p => esc(p.name)).join(', ')}${players.length > 8 ? ` +${players.length - 8}` : ''}</div>
-      ${mineHere ? `<span class="pill green lg-you">You're in this one</span>` : ''}
-    </button>`;
-  }).join('')}</section>
-  <section><button class="btn" data-act="new-game">Start a new game</button>
-    <p class="xs muted" style="margin:8px 4px 0;text-align:center">Playing somewhere else? Start your own. Each game keeps its own rounds and standings.</p></section>`;
+  <section>
+    <div class="sec-h"><span class="caps">Start a game</span><span class="xs muted">Tap your group</span></div>
+    <div class="stack">${groups.map(groupCard).join('')}</div>
+    <div class="stack" style="margin-top:20px">
+      <button class="btn plain add-green" data-act="group-new">+ Make a new group</button>
+      <button class="btn plain" data-act="new-game">Start without a group</button>
+    </div>
+  </section>
+  ${running}
+  <section><button class="btn plain" data-act="group-paste">Add a group someone sent you</button></section>`;
+}
+
+// Before a game: pick who's here from the group. The tabs are hidden so there's nothing to tap by mistake.
+function viewHere() {
+  const g = findGroup(screen.gid);
+  if (!g) { screen = null; return viewLobby(); }
+  const n = draft.names.length;
+  const picked = new Set(draft.names.map(normName));
+  const extra = draft.names.filter(x => !inGroup(g, x)).map(x => ({ name: x, isNew: true }));
+  const list = [...extra, ...sortedPlayers(g)];
+  const f = normName(hereFilter);
+  const placeOk = !!draft.location;
+  const courtsTxt = `${draft.courts} court${draft.courts === 1 ? '' : 's'}`;
+  const meta = p => {
+    if (p.isNew) return 'New today';
+    if (!p.last) return 'Hasn\'t played yet';
+    const d = shortDate(p.last);
+    return d === 'Today' ? 'Played today' : `Last played ${d}`;
+  };
+  const used = Math.min(draft.courts, Math.floor(n / 4)), sits = n - used * 4;
+  const sub = n < 4 ? 'You need at least 4 to start.'
+    : !placeOk ? 'Pick where you\'re playing first.'
+    : `${used} court${used === 1 ? '' : 's'} in use · ${sits ? `${sits} sit${sits === 1 ? 's' : ''} out each round` : 'everyone plays every round'}`;
+  return `
+  <div class="topbar"><button class="back" data-act="back">‹ Back</button><button class="back" data-group-edit="${esc(g.id)}">Edit group</button></div>
+  <div class="hero tight"><div><div class="xl b">Who's here?</div><div class="muted" style="margin-top:6px">${esc(g.name)} · ${g.players.length} player${g.players.length === 1 ? '' : 's'}</div></div></div>
+  <section class="card sum">
+    <label class="sum-row"><span class="sum-k">Game name</span><input class="sum-in" data-draft-name value="${esc(draft.name)}" maxlength="${COURT_MAX}" placeholder="${esc(defaultGameName(g.name))}" autocomplete="off" autocapitalize="words" enterkeyhint="done"></label>
+    <div class="sum-row"><span class="sum-k">Place</span><span class="sum-v">${placeOk ? `${esc(draft.location)} · ${courtsTxt}` : 'Not picked yet'}</span>${placeOk ? `<button class="linkbtn" data-act="place-toggle">${placeOpen ? 'Done' : 'Change'}</button>` : ''}</div>
+    ${placeOpen || !placeOk ? `<div class="place-pick">
+      <div class="sec-h"><label class="caps" style="margin:0">Where</label>${courts.length ? `<span class="links"><button data-act="court-edit">${courtEdit ? 'Done' : 'Edit list'}</button></span>` : ''}</div>
+      ${viewCourts()}
+      <label class="caps" style="margin-top:16px">Courts</label>
+      <div class="seg">${[1, 2, 3, 4].map(c => `<button data-courts="${c}" class="${draft.courts === c ? 'on' : ''}" aria-label="${c} court${c > 1 ? 's' : ''}">${c}</button>`).join('')}</div>
+    </div>` : ''}
+  </section>
+  <section>
+    <div class="sec-h"><span class="caps">Tap everyone who's playing · ${n}</span>${n ? '<span class="links"><button data-act="none-in">Clear</button></span>' : ''}</div>
+    <div class="field"><input type="search" data-filter value="${esc(hereFilter)}" placeholder="Find a name" aria-label="Find a name" autocomplete="off" enterkeyhint="search"><button class="btn plain add-green" data-act="newp">+ New</button></div>
+    ${list.length ? `<div class="card roster here-list" style="margin-top:14px"><ul class="plist">${list.map(p => {
+      const on = picked.has(normName(p.name));
+      const hide = f && !normName(p.name).includes(f);
+      return `<li class="${on ? 'in' : ''}" data-n="${esc(normName(p.name))}"${hide ? ' hidden' : ''}><button class="pick" data-pick="${esc(p.name)}" aria-pressed="${on}"><span class="tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span class="nm">${esc(p.name)}<div class="xs muted meta">${meta(p)}</div></span></button></li>`;
+    }).join('')}</ul></div>` : '<div class="note" style="margin-top:14px">Nobody in this group yet. Tap <b>+ New</b> to add whoever is here.</div>'}
+  </section>
+  <div class="startbar"><div class="wrap">
+    <button class="btn" data-act="start" ${n < 4 || !placeOk ? 'disabled' : ''}>${n < 4 ? `Tick at least 4 players${n ? ` (${n} so far)` : ''}` : `Start with ${n} players`}</button>
+    <p class="xs muted">${sub}</p>
+  </div></div>`;
+}
+
+// A group's own page: name, usual place and courts, who's in it, send a copy, delete.
+function viewGroup() {
+  const g = findGroup(screen.gid);
+  if (!g) { screen = null; return viewLobby(); }
+  const n = g.players.length;
+  return `
+  <div class="topbar"><button class="back" data-act="back">‹ Back</button></div>
+  <div class="hero tight"><div><div class="caps">${screen.isNew ? 'New group' : 'Group'}</div><div class="xl b" style="margin-top:8px">${esc(g.name || 'New group')}</div></div></div>
+  <section>
+    <label class="caps" for="grp-name">Group name</label>
+    <div class="field"><input id="grp-name" data-group-name value="${esc(g.name)}" maxlength="${COURT_MAX}" placeholder="Like “Barney Farms” or “Tuesday crew”" autocomplete="off" autocapitalize="words" enterkeyhint="done"></div>
+  </section>
+  <section>
+    <label class="caps">Usual place</label>
+    ${courts.length ? `<div class="seg${courts.length > 2 ? ' wrap' : ''}">${courts.map(l => `<button data-gplace="${esc(l)}" class="${sameName(g.place, l) ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>` : ''}
+    <form class="field" data-form="gplace-add"${courts.length ? ' style="margin-top:12px"' : ''}><input name="c" maxlength="${COURT_MAX}" placeholder="${courts.length ? 'Somewhere else? Add it' : 'Add the place you play at'}" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button class="btn green" type="submit">Add</button></form>
+  </section>
+  <section>
+    <label class="caps">Usual courts</label>
+    <div class="seg">${[1, 2, 3, 4].map(c => `<button data-gcourts="${c}" class="${g.courts === c ? 'on' : ''}" aria-label="${c} court${c > 1 ? 's' : ''}">${c}</button>`).join('')}</div>
+  </section>
+  <section>
+    <label class="caps" for="grp-add">Players · ${n}</label>
+    <form class="field" data-form="group-add"><input id="grp-add" name="n" placeholder="${n ? 'Add a name' : 'Add a name (or paste a list)'}" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button class="btn green" type="submit">Add</button></form>
+    ${groupHint ? `<p class="hint warn" role="alert">${esc(groupHint)}</p>` : ''}
+    ${n ? `<div class="card grp-list" style="margin-top:12px"><ul class="plist">${[...g.players].sort((a, b) => a.name.localeCompare(b.name)).map(p => `<li><span class="nm">${esc(p.name)}</span><button class="rm" data-grm="${esc(p.name)}" aria-label="Remove ${esc(p.name)} from the group">Remove</button></li>`).join('')}</ul></div>`
+      : '<p class="xs muted" style="margin:8px 4px 0">Add everyone who ever plays with this crew. On game day you just tick who showed up.</p>'}
+  </section>
+  <section class="stack">
+    <button class="btn" data-act="back">Done</button>
+    ${n && g.name ? `<button class="btn plain" data-act="group-share">Send a copy to a helper</button>
+    <p class="xs muted" style="margin:0 4px">Sends a link. Opening it adds this group to their phone, so they can run a game when you can't. Later changes aren't sent, so send a new copy if you add people.</p>` : ''}
+    <button class="btn soft" data-act="group-del">Delete this group</button>
+  </section>`;
 }
 
 function viewLive() {
@@ -421,7 +593,7 @@ function viewLive() {
   return `
   ${gameBar()}
   <div class="hero">
-    <div><div class="live caps"><i></i>Live now</div><div class="xl b" style="margin-top:8px">Round ${ci + 1}</div></div>
+    <div><div class="caps game-name">${esc(gameTitle(S))}</div><div class="live caps" style="margin-top:10px"><i></i>Live now</div><div class="xl b" style="margin-top:8px">Round ${ci + 1}</div></div>
     <div class="muted">${ci} played</div>
   </div>
   ${myLine}
@@ -532,6 +704,11 @@ function viewSetup() {
     <div class="seg">${[1, 2, 3, 4].map(c => `<button data-courts="${c}" class="${draft.courts === c ? 'on' : ''}" aria-label="${c} court${c > 1 ? 's' : ''}">${c}</button>`).join('')}</div>
   </section>
   <section>
+    <label class="caps" for="game-name">Game name</label>
+    <div class="field"><input id="game-name" data-draft-name value="${esc(draft.name)}" maxlength="${COURT_MAX}" placeholder="${esc(defaultGameName(draft.location))}" autocomplete="off" autocapitalize="words" enterkeyhint="done"></div>
+    <p class="xs muted" style="margin:8px 4px 0">Leave it blank to use the name shown. It tells your game apart when there's more than one at the same place.</p>
+  </section>
+  <section>
     <div class="sec-h"><label class="caps" for="add-name" style="margin:0">Players · ${n}</label>
       ${n ? '<span class="links"><button data-act="none-in">Clear</button></span>' : ''}</div>
     <form class="field" data-form="draft-add"><input id="add-name" name="n" placeholder="${n ? 'Add another name' : 'Add a name (or paste a list)'}" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button class="btn green" type="submit">Add</button></form>
@@ -585,13 +762,14 @@ function viewPlayers() {
   const org = canManage();
   return `
   ${gameBar()}
-  <div class="hero"><div><div class="caps">${esc(S.location)}</div><div class="xl b" style="margin-top:8px">Players</div></div><div class="muted">${activeIds(S).length} here</div></div>
+  <div class="hero"><div><div class="caps">${esc(gameTitle(S))}${S.name && !sameName(S.name, S.location) ? ` · ${esc(S.location)}` : ''}</div><div class="xl b" style="margin-top:8px">Players</div></div><div class="muted">${activeIds(S).length} here</div></div>
   ${accessCard()}
+  ${!org ? '' : lateFromGroup()}
   ${!org ? '' : `<section>
-    <label class="caps" for="late-name">Late arrival</label>
+    <label class="caps" for="late-name">${gameGroup() ? 'Someone new' : 'Late arrival'}</label>
     <form class="field" data-form="late-add"><input id="late-name" name="n" placeholder="Name" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button class="btn green" type="submit">Add</button></form>
     ${lateHint ? `<p class="hint warn" role="alert">${esc(dupeMsg(lateHint))}</p>` : ''}
-    <p class="xs muted" style="margin:8px 4px 0">New players go into the upcoming rounds. Players who already played keep their games.</p>
+    <p class="xs muted" style="margin:8px 4px 0">New players go into the upcoming rounds. Players who already played keep their games.${gameGroup() ? ` New names are also saved to ${esc(gameGroup().name)}.` : ''}</p>
   </section>`}
   <section>
     <div class="card"><ul class="plist">${ids.map((id, i) => {
@@ -612,6 +790,31 @@ function viewPlayers() {
     ${isOrganizer() ? '<button class="btn soft" data-act="end">End day / reset game</button>' : ''}
     <p class="xs muted" style="margin:0 4px">Everything clears on its own at midnight (Arizona time).</p>
   </section>`}`;
+}
+
+// The game's group, if this phone has it (the organizer, or a helper with a copy).
+const gameGroup = () => (S?.group && findGroup(S.group)) || null;
+// Late arrivals: the rest of the group as big buttons, one tap each.
+function lateFromGroup() {
+  const g = gameGroup();
+  if (!g) return '';
+  const notIn = sortedPlayers(g).filter(p => !playerByName(p.name));
+  if (!notIn.length) return '';
+  return `<section>
+    <div class="sec-h"><span class="caps">Someone just showed up?</span><span class="xs muted">From ${esc(g.name)}</span></div>
+    <div class="chips">${notIn.map(p => `<button class="chip big" data-late="${esc(p.name)}">+ ${esc(p.name)}</button>`).join('')}</div>
+    <p class="xs muted" style="margin:10px 4px 0">Tap their name. They join from the next round.</p>
+  </section>`;
+}
+// Remember who played today in this game's group, and add anyone new to it.
+function noteInGroup(names) {
+  const g = gameGroup();
+  if (!g) return;
+  for (const n of names) {
+    const p = inGroup(g, n);
+    if (p) p.last = today(); else g.players.push({ name: cleanPerson(n), last: today() });
+  }
+  saveGroups();
 }
 
 // Organizer's view of each player: can they edit, and is their phone linked?
@@ -694,6 +897,50 @@ function renderSheet() {
       </div>
     </div>`;
     if (focused) { const el = sh.querySelector(`input[data-side="${focused}"]`); if (el) { el.focus(); const v = el.value; el.setSelectionRange(v.length, v.length); } }
+  } else if (sheetState.type === 'newp') {
+    const g = findGroup(screen?.gid);
+    if (!g) return closeSheet();
+    sh.innerHTML = `<div class="wrap"><div class="grab"></div>
+      <div class="sheet-h"><div class="lg b">Someone new</div><button class="x" data-act="close" aria-label="Close">✕</button></div>
+      <form data-form="newp">
+        <label class="caps" for="newp-name">Their name</label>
+        <div class="field"><input id="newp-name" name="n" value="${esc(sheetState.value || '')}" maxlength="30" autocomplete="off" autocapitalize="words" enterkeyhint="done"></div>
+        ${sheetState.dupe ? `<p class="hint warn" role="alert">There's already a ${esc(sheetState.dupe)} in ${esc(g.name)}. If this is someone else, add a last initial, like “${esc(sheetState.dupe)} B”.</p>` : ''}
+        <div class="set-h sw-row"><span class="b">Keep them in ${esc(g.name)} for next time</span><button type="button" class="toggle sw ${sheetState.keep ? '' : 'off'}" data-act="newp-keep" aria-pressed="${sheetState.keep}" aria-label="Keep them in the group"></button></div>
+        <button class="btn" type="submit">Add and tick</button>
+      </form></div>`;
+  } else if (sheetState.type === 'paste') {
+    sh.innerHTML = `<div class="wrap"><div class="grab"></div>
+      <div class="sheet-h"><div class="lg b">Add a group</div><button class="x" data-act="close" aria-label="Close">✕</button></div>
+      <p class="muted" style="margin-top:0">Did someone send you a group link? Copy it (press and hold the link, then Copy) and paste it here.</p>
+      <form data-form="paste" class="stack">
+        <div class="field"><input id="paste-link" name="n" placeholder="Paste the link here" autocomplete="off" autocapitalize="off" enterkeyhint="done"></div>
+        ${sheetState.bad ? '<p class="hint warn" role="alert">That doesn\'t look like a group link. Ask them to send it again.</p>' : ''}
+        ${navigator.clipboard?.readText ? '<button class="btn plain" type="button" data-act="paste-read">Paste from clipboard</button>' : ''}
+        <button class="btn" type="submit">Add group</button>
+      </form></div>`;
+  } else if (sheetState.type === 'import') {
+    const g = sheetState.group, have = findGroup(g.id) || groups.find(x => sameName(x.name, g.name));
+    const fresh = have ? g.players.filter(p => !inGroup(have, p.name)).length : 0;
+    sh.innerHTML = `<div class="wrap"><div class="grab"></div>
+      <div class="caps">Group from a link</div>
+      <div class="lg b" style="margin-top:4px">${esc(g.name)}</div>
+      <p class="muted">${g.players.length} player${g.players.length === 1 ? '' : 's'}${g.place ? ` · ${esc(g.place)}` : ''} · ${g.courts} court${g.courts === 1 ? '' : 's'}</p>
+      ${have ? `<p class="note">You already have this group. ${fresh ? `Adding the link brings in ${fresh} new name${fresh === 1 ? '' : 's'}. Nobody is removed.` : 'Everyone in the link is already in it.'}</p>` : ''}
+      <div class="stack" style="margin-top:16px">
+        <button class="btn" data-act="import-yes">${have ? 'Update my group' : 'Add to this phone'}</button>
+        <button class="btn plain" data-act="close">No thanks</button>
+      </div></div>`;
+  } else if (sheetState.type === 'confirm-group-del') {
+    const g = findGroup(sheetState.gid);
+    if (!g) return closeSheet();
+    sh.innerHTML = `<div class="wrap"><div class="grab"></div>
+      <div class="lg b">Delete ${esc(g.name || 'this group')}?</div>
+      <p class="muted">Its ${g.players.length} name${g.players.length === 1 ? '' : 's'} are removed from this phone. Games already running aren't affected.</p>
+      <div class="stack">
+        <button class="btn" data-act="group-del-yes">Delete group</button>
+        <button class="btn plain" data-act="close">Keep it</button>
+      </div></div>`;
   } else if (sheetState.type === 'locked') {
     sh.innerHTML = `<div class="wrap"><div class="grab"></div>
       <div class="sheet-h"><div><div class="lg b">Watching only</div></div><button class="x" data-act="close" aria-label="Close">✕</button></div>
@@ -813,12 +1060,22 @@ function startGame() {
   const players = {};
   names.forEach((n, i) => { players[uid() + i] = { name: n, active: true, order: i }; });
   if (!isLocal() && !store.uid) { toast('Could not sign in. Check your connection and try again.'); return; }
-  const s = { day: today(), location: draft.location, courts: draft.courts, players, rounds: [], createdAt: Date.now(), ...(isLocal() ? {} : { owner: store.uid }) };
+  const grp = draft.groupId && findGroup(draft.groupId);
+  const title = cleanCourt(draft.name) || defaultGameName(grp ? grp.name : draft.location);
+  const s = { day: today(), location: draft.location, courts: draft.courts, name: title, players, rounds: [], createdAt: Date.now(),
+    ...(grp ? { group: grp.id } : {}), ...(me ? { host: me } : {}), ...(isLocal() ? {} : { owner: store.uid }) };
   replan(s, { includeCurrent: true });
   document.activeElement?.blur();
   const id = newGameId();
   store.transact(`games/${id}`, cur => (cur ? undefined : s))
-    .then(() => { draft.names = []; addHint = null; openGame(id); tab = 'live'; render(true); window.scrollTo(0, 0); toast('Game on!'); push.nudge(id); })
+    .then(() => {
+      if (grp) {
+        for (const n of names) { const p = inGroup(grp, n); if (p) p.last = s.day; }
+        grp.place = draft.location; grp.courts = draft.courts; saveGroups();
+      }
+      draft.names = []; draft.name = ''; draft.groupId = null; addHint = null; screen = null; hereFilter = '';
+      openGame(id); tab = 'live'; render(true); window.scrollTo(0, 0); toast('Game on!'); push.nudge(id);
+    })
     .catch(e => { console.error(e); toast('Could not save. Check your connection.'); });
 }
 
@@ -826,7 +1083,33 @@ document.addEventListener('click', e => {
   const t = e.target.closest('button, [data-score]');
   if (!t) { if (e.target.id === 'scrim') closeSheet(); return; }
   const d = t.dataset;
-  if (d.tab) { tab = d.tab; lateHint = null; window.scrollTo(0, 0); render(true); return; }
+  if (d.tab) { tab = d.tab; lateHint = null; screen = null; window.scrollTo(0, 0); render(true); return; }
+  if (d.groupStart) return openHere(d.groupStart);
+  if (d.groupEdit) { screen = { kind: 'group', gid: d.groupEdit, from: screen?.kind === 'here' ? 'here' : null }; groupHint = null; window.scrollTo(0, 0); return render(true); }
+  if (d.pick) {
+    const i = draft.names.findIndex(x => sameName(x, d.pick));
+    if (i === -1) draft.names.push(d.pick); else draft.names.splice(i, 1);
+    return render(true);
+  }
+  if (d.gplace || d.gcourts) {
+    const g = findGroup(screen?.gid);
+    if (!g) return;
+    if (d.gplace) g.place = d.gplace; else g.courts = +d.gcourts;
+    saveGroups(); return render(true);
+  }
+  if (d.grm) {
+    const g = findGroup(screen?.gid);
+    if (!g) return;
+    g.players = g.players.filter(p => !sameName(p.name, d.grm)); saveGroups();
+    toast(`${d.grm} removed from ${g.name || 'the group'}`);
+    return render(true);
+  }
+  if (d.late) {
+    if (playerByName(d.late)) return;
+    noteInGroup([d.late]);
+    lateAdd([d.late]);
+    return render(true);
+  }
   if (d.go) { tab = d.go; window.scrollTo(0, 0); render(true); return; }
   if (d.loc) { draft.location = d.loc; return render(); }
   if (d.courtDel) {
@@ -877,6 +1160,40 @@ document.addEventListener('click', e => {
 
   switch (d.act) {
     case 'close': return closeSheet();
+    case 'back': return goBack();
+    case 'group-new': {
+      const g = cleanGroup({ id: newGroupId(), name: '', place: courts[0] || '', courts: 2, players: [] });
+      groups.push(g); saveGroups();
+      screen = { kind: 'group', gid: g.id, isNew: true }; groupHint = null;
+      window.scrollTo(0, 0); render(true);
+      setTimeout(() => $('#grp-name')?.focus(), 50);
+      return;
+    }
+    case 'group-share': return shareGroup(findGroup(screen?.gid));
+    case 'group-del': return openSheet({ type: 'confirm-group-del', gid: screen?.gid });
+    case 'group-del-yes': {
+      const id = sheetState?.gid; closeSheet();
+      const g = findGroup(id);
+      groups = groups.filter(x => x.id !== id); saveGroups();
+      screen = null; render(true); window.scrollTo(0, 0);
+      return toast(`${g?.name || 'Group'} deleted`);
+    }
+    case 'group-paste': return openSheet({ type: 'paste' });
+    case 'paste-read':
+      return navigator.clipboard.readText().then(t => { const el = $('#paste-link'); if (el) el.value = t; importFromText(t); }).catch(() => toast('Press and hold the box, then Paste'));
+    case 'import-yes': return importGroup(sheetState?.group);
+    case 'place-toggle': placeOpen = !placeOpen; return render(true);
+    case 'newp': {
+      openSheet({ type: 'newp', keep: true, value: '' });
+      setTimeout(() => $('#newp-name')?.focus(), 80);
+      return;
+    }
+    case 'newp-keep': {
+      sheetState.keep = !sheetState.keep;
+      sheetState.value = $('#newp-name')?.value || '';
+      t.classList.toggle('off', !sheetState.keep); t.setAttribute('aria-pressed', String(sheetState.keep));
+      return;
+    }
     case 'start': return startGame();
     case 'reshuffle': return mutate(s => (s ? replan(s, { includeCurrent: !anyScore(s.rounds) }) : undefined), 'Rounds reshuffled');
     case 'reshuffle-current': return mutate(s => (s ? replan(s, { includeCurrent: true }) : undefined), 'Round reshuffled');
@@ -905,7 +1222,7 @@ document.addEventListener('click', e => {
       return clearGame(id).then(() => toast('Game ended. See you next time!')).catch(() => toast('Could not save. Check your connection.'));
     }
     case 'lobby': openGame(null); tab = 'live'; window.scrollTo(0, 0); return render(true);
-    case 'new-game': openGame(null); tab = 'players';
+    case 'new-game': openGame(null); tab = 'players'; screen = null; draft.groupId = null; draft.name = ''; draft.names = [];
       draft.location = courts.find(l => !todaysGames().some(g => g.location === l)) || (courts.includes(draft.location) ? draft.location : courts[0] || ''); window.scrollTo(0, 0); return render(true);
     case 'share': return shareGame();
     case 'save-score': return saveScore();
@@ -916,6 +1233,87 @@ document.addEventListener('click', e => {
     }
   }
 });
+
+// ---------- Groups: moving between screens, sending a copy ----------
+function openHere(gid) {
+  const g = findGroup(gid);
+  if (!g) return;
+  openGame(null);
+  screen = { kind: 'here', gid };
+  draft.groupId = gid; draft.names = []; draft.courts = g.courts; hereFilter = ''; courtEdit = false;
+  if (g.place) addCourt(g.place); else draft.location = '';
+  placeOpen = !draft.location;
+  draft.name = defaultGameName(g.name);
+  window.scrollTo(0, 0);
+  render(true);
+}
+// A group that never got a name or anyone in it is dropped; one with people but no name gets one.
+function tidyGroup(g) {
+  if (!g) return;
+  if (!g.name && !g.players.length) { groups = groups.filter(x => x !== g); saveGroups(); return; }
+  if (!g.name) { g.name = cleanCourt(g.place) || 'My group'; saveGroups(); }
+}
+function goBack() {
+  document.activeElement?.blur?.();
+  if (screen?.kind === 'group') {
+    const g = findGroup(screen.gid);
+    tidyGroup(g);
+    if (screen.from === 'here' && findGroup(screen.gid)) { screen = { kind: 'here', gid: screen.gid }; return render(true); }
+  }
+  if (screen?.kind === 'here') { draft.names = []; draft.groupId = null; draft.name = ''; }
+  screen = null; tab = 'live'; groupHint = null;
+  window.scrollTo(0, 0);
+  render(true);
+}
+const b64url = str => btoa(unescape(encodeURIComponent(str))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64url = s => decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/'))));
+function groupLink(g) {
+  const url = new URL(location.href);
+  url.search = ''; url.hash = '';
+  url.searchParams.set('addgroup', b64url(JSON.stringify({ i: g.id, n: g.name, p: g.place, c: g.courts, m: g.players.map(p => p.name) })));
+  return url.href;
+}
+function parseGroupLink(text) {
+  const m = String(text || '').match(/addgroup=([\w-]+)/);
+  if (!m) return null;
+  try {
+    const d = JSON.parse(unb64url(m[1]));
+    const g = cleanGroup({ id: d.i, name: d.n, place: d.p, courts: d.c, players: Array.isArray(d.m) ? d.m : [] });
+    return g.name ? g : null;
+  } catch { return null; }
+}
+function importFromText(text) {
+  const g = parseGroupLink(text);
+  if (!g) { sheetState = { type: 'paste', bad: true }; return renderSheet(); }
+  sheetState = { type: 'import', group: g };
+  renderSheet();
+}
+function importGroup(g) {
+  if (!g) return closeSheet();
+  const have = findGroup(g.id) || groups.find(x => sameName(x.name, g.name));
+  if (have) {
+    for (const p of g.players) if (!inGroup(have, p.name)) have.players.push({ name: p.name, last: null });
+    if (!have.place && g.place) have.place = g.place;
+  } else {
+    groups.push({ ...g, players: g.players.map(p => ({ name: p.name, last: null })) });
+  }
+  if (g.place && courtIndex(g.place) === -1) { courts.push(g.place); saveCourts(); }
+  saveGroups();
+  closeSheet();
+  screen = null; tab = 'live';
+  render(true);
+  toast(have ? `${have.name} updated` : `${g.name} added. Tap it to start a game`);
+}
+async function shareGroup(g) {
+  if (!g) return;
+  tidyGroup(g);
+  const url = groupLink(g);
+  const text = `Here's my Dink&Duck group “${g.name}”. Open the link to add it to your phone.`;
+  try {
+    if (navigator.share) { await navigator.share({ title: `Dink&Duck group: ${g.name}`, text, url }); return; }
+  } catch (e) { if (e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(url); toast('Group link copied. Paste it in a text'); } catch { prompt('Copy this link', url); }
+}
 
 function saveScore() {
   const { ri, gi, a, b, force } = sheetState;
@@ -936,6 +1334,19 @@ function clearGame(id) {
 }
 
 document.addEventListener('input', e => {
+  const ds = e.target.dataset || {};
+  if (ds.draftName !== undefined) { draft.name = e.target.value; return; }
+  if (ds.groupName !== undefined) {
+    const g = findGroup(screen?.gid);
+    if (g) { g.name = cleanCourt(e.target.value); saveGroups(); }
+    return;
+  }
+  if (ds.filter !== undefined) {
+    hereFilter = e.target.value;
+    const f = normName(hereFilter);
+    document.querySelectorAll('.here-list li[data-n]').forEach(li => { li.hidden = !!f && !li.dataset.n.includes(f); });
+    return;
+  }
   const side = e.target.dataset?.side;
   if (side && sheetState) {
     const v = e.target.value.replace(/\D/g, '').slice(0, 2);
@@ -953,7 +1364,8 @@ document.addEventListener('change', e => {
   if (i != null) renameCourt(+i, e.target.value);
 });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Enter' && e.target.dataset?.courtRename != null) e.target.blur();
+  const ds = e.target.dataset || {};
+  if (e.key === 'Enter' && (ds.courtRename != null || ds.draftName !== undefined || ds.groupName !== undefined || ds.filter !== undefined)) e.target.blur();
 });
 
 document.addEventListener('submit', e => {
@@ -971,6 +1383,39 @@ document.addEventListener('submit', e => {
     render(true);
     const box = $('#add-name');
     if (box) { box.value = dupe ? dupe + ' ' : ''; box.focus(); }
+  } else if (kind === 'newp') {
+    const g = findGroup(screen?.gid);
+    const n = cleanPerson(raw);
+    if (!g || !n) return;
+    const dupe = inGroup(g, n)?.name || draft.names.find(x => sameName(x, n));
+    if (dupe) { sheetState.dupe = dupe; sheetState.value = dupe + ' '; renderSheet(); const el = $('#newp-name'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } return; }
+    draft.names.push(n);
+    if (sheetState.keep) { g.players.push({ name: n, last: null }); saveGroups(); }
+    closeSheet(); hereFilter = '';
+    render(true);
+    toast(`${n} added and ticked`);
+  } else if (kind === 'paste') {
+    importFromText(raw);
+  } else if (kind === 'group-add') {
+    const g = findGroup(screen?.gid);
+    if (!g) return;
+    let dupe = null;
+    for (const n of splitNames(raw)) {
+      const have = inGroup(g, n);
+      if (have) dupe = dupe || have.name; else g.players.push({ name: n, last: null });
+    }
+    saveGroups();
+    groupHint = dupe ? `${dupe} is already in this group. If this is someone else, add a last initial, like “${dupe} B”.` : null;
+    render(true);
+    const box = $('#grp-add');
+    if (box) { box.value = dupe ? dupe + ' ' : ''; box.focus(); }
+  } else if (kind === 'gplace-add') {
+    const g = findGroup(screen?.gid), n = cleanCourt(raw);
+    if (!g || !n) return;
+    const i = courtIndex(n);
+    if (i === -1) { courts.push(n); saveCourts(); }
+    g.place = i === -1 ? n : courts[i]; saveGroups();
+    render(true);
   } else if (kind === 'court-add') {
     input.value = '';
     addCourt(raw);
@@ -989,7 +1434,7 @@ document.addEventListener('submit', e => {
       else back.push(n); // someone who left is coming back: same player, not a new one
     }
     lateHint = dupe;
-    if (add.length || back.length) lateAdd([...add, ...back]);
+    if (add.length || back.length) { noteInGroup([...add, ...back]); lateAdd([...add, ...back]); }
     render(true);
     const box = $('#late-name');
     if (box) { box.value = dupe ? dupe + ' ' : ''; if (dupe) box.focus(); else box.blur(); }
@@ -1069,7 +1514,7 @@ async function shareGame() {
   const url = new URL(location.href);
   url.search = ''; url.hash = '';
   url.searchParams.set('game', gameId);
-  const text = `Dink&Duck game at ${S?.location || 'the courts'}`;
+  const text = S ? `Dink&Duck: ${gameTitle(S)}${S.name && !sameName(S.name, S.location) ? ` at ${S.location}` : ''}` : 'Dink&Duck game';
   try {
     if (navigator.share) { await navigator.share({ title: 'Dink&Duck', text, url: url.href }); return; }
   } catch (e) { if (e.name === 'AbortError') return; }
@@ -1089,11 +1534,14 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
   // A ?game= link wins; otherwise reopen the game this phone followed earlier today.
   const params = new URL(location.href).searchParams;
   const fromUrl = params.get('game');
+  const groupFromUrl = params.get('addgroup') ? parseGroupLink(location.href) : null;
+  if (params.get('addgroup')) { const u = new URL(location.href); u.searchParams.delete('addgroup'); history.replaceState(null, '', u); }
   let last = null;
   try { last = JSON.parse(localStorage.getItem(GAME_KEY) || 'null'); } catch {}
   const start = fromUrl && /^[\w-]{4,40}$/.test(fromUrl) ? fromUrl : last && last.day === today() ? last.id : null;
-  openGame(start);
+  openGame(groupFromUrl ? null : start);
   render();
+  if (groupFromUrl) openSheet({ type: 'import', group: groupFromUrl });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   await refreshAlerts();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshAlerts(); });
