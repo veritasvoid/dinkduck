@@ -1,7 +1,7 @@
 // Network first so everyone gets the latest version; the cache only covers being offline.
-const CACHE = 'dinkduck-v35';
-const SHELL = ['./', 'index.html', 'styles.css?v=29', 'app.js?v=31', 'motion.js?v=1', 'theme.js?v=14', 'scheduler.js?v=12', 'store.js?v=13', 'push.js?v=13', 'config.js?v=11', 'vendor/firebase.js?v=11',
-  'manifest.webmanifest', 'icons/logo-256.png', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
+const CACHE = 'dinkduck-v36';
+const SHELL = ['./', 'index.html', 'styles.css?v=29', 'app.js?v=32', 'motion.js?v=1', 'theme.js?v=14', 'scheduler.js?v=12', 'store.js?v=13', 'push.js?v=13', 'config.js?v=11', 'vendor/firebase.js?v=11',
+  'manifest.webmanifest', 'icons/logo-256.png', 'icons/logo-512.png', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -12,10 +12,17 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  // Only a page load may fall back to index.html: handing that to an image or script would break it.
+  const saved = () => caches.match(e.request).then(r => r || (e.request.mode === 'navigate' ? caches.match('index.html') : undefined));
   e.respondWith(
     fetch(e.request, { cache: 'no-cache' })
-      .then(res => { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return res; })
-      .catch(() => caches.match(e.request).then(r => r || caches.match('index.html')))
+      .then(res => {
+        if (!res.ok) return saved().then(r => r || res); // a server hiccup: use the saved copy, and don't save the error
+        const copy = res.clone();
+        caches.open(CACHE).then(c => c.put(e.request, copy));
+        return res;
+      })
+      .catch(() => saved().then(r => r || Response.error()))
   );
 });
 
