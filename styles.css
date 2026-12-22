@@ -653,7 +653,7 @@ body.nogame nav.tabs { display: none; }
 
 /* Game name: big, and glowing orange until it's filled in */
 .name-label { display: flex; align-items: center; gap: 10px; margin: 0 4px 10px; font-size: calc(18px * var(--ts)); font-weight: 800; }
-.name-label .req, .time-row .req { font-size: max(12px, calc(12px * var(--ts))); font-weight: 700; color: var(--red); padding: 2px 10px; border-radius: 999px; box-shadow: var(--press-sm); }
+.name-label .req { font-size: max(12px, calc(12px * var(--ts))); font-weight: 700; color: var(--red); padding: 2px 10px; border-radius: 999px; box-shadow: var(--press-sm); }
 .name-field:not(.need) .req { display: none; }
 .name-field input { font-size: calc(19px * var(--ts)); font-weight: 700; }
 .name-field.need input { box-shadow: var(--press), 0 0 0 2px var(--acc); }
@@ -689,27 +689,30 @@ body.nogame nav.tabs { display: none; }
 .recap li .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recap li .muted { font-weight: 600; }
 
-/* Scheduling a game: one line that opens a sheet with a month and a time */
-.when-btn { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 0 20px; border-radius: 28px; box-shadow: var(--press); font-weight: 700; text-align: left; }
-.when-btn svg { width: 20px; height: 20px; flex: none; fill: none; stroke: var(--acc); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-.cal-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: calc(17px * var(--ts)); }
+/* Scheduling a game: the day (drops down a small calendar), then hour, minutes and AM/PM */
+.when-l { display: block; margin: 0 4px 10px; }
+.when-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.when-row button, .when-row select { min-height: 52px; border: 0; border-radius: 26px; background-color: var(--paper); box-shadow: var(--press); color: var(--ink); font: inherit; font-size: max(16px, calc(16px * var(--ts))); font-weight: 700; }
+.when-day { flex: 1 1 auto; display: flex; align-items: center; gap: 8px; padding: 0 14px; white-space: nowrap; }
+.when-day svg { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--acc); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.when-time { flex: 1 0 auto; display: flex; gap: 6px; }
+.when-time select { flex: 1 0 auto; -webkit-appearance: none; appearance: none; padding: 0 10px; text-align: center; text-align-last: center; outline: none; }
+.when-row .when-time button { padding: 0 12px; box-shadow: var(--raise-sm); }
+.when-row .when-time button:active { box-shadow: var(--press-sm); }
+.when-row .need, .when-time select:focus { box-shadow: var(--press), 0 0 0 2px var(--acc); }
+.cal-drop { margin-top: 12px; padding: 10px 12px 12px; scroll-margin-bottom: calc(var(--bar-h, 0px) + 12px); }
+.cal-now { display: flex; justify-content: center; margin: 8px auto 0; }
+.cal-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; font-size: calc(16px * var(--ts)); }
 .cal-nav { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; box-shadow: var(--raise-sm); }
 .cal-nav:active { box-shadow: var(--press-sm); }
 .cal-nav svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .cal-nav[disabled] { opacity: 0.3; box-shadow: none; }
 .cal-g { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); justify-items: center; }
-.cal-g > span { padding: 6px 0; }
-.cal-g button { width: 44px; max-width: 100%; height: 44px; border-radius: 22px; font-weight: 700; font-size: calc(16px * var(--ts)); }
+.cal-g > span { padding: 4px 0; }
+.cal-g button { width: 40px; max-width: 100%; height: 40px; border-radius: 20px; font-weight: 700; font-size: calc(16px * var(--ts)); }
 .cal-g button.now { color: var(--red); }
 .cal-g button.on { background: var(--acc); color: var(--on-acc); }
 .cal-g button[disabled] { color: var(--muted); opacity: 0.45; font-weight: 500; }
-.time-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 16px; }
-.time-row:not(.need) .req { display: none; }
-.time-row.need input { box-shadow: var(--press), 0 0 0 2px var(--acc); }
-.time-row .field { flex: 0 1 180px; min-width: 0; }
-.time-row input { -webkit-appearance: none; appearance: none; width: 100%; padding: 0 18px; font-weight: 700; }
-.time-row input::-webkit-date-and-time-value { text-align: left; }
-:root[data-theme="dark"] .time-row input { color-scheme: dark; }
 .plan-link { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 48px; margin: 14px 0 0; }
 .plan-link svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .plan-title { overflow-wrap: anywhere; }
