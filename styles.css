@@ -587,13 +587,19 @@ body.nogame nav.tabs { display: none; }
 .row .ic { width: 42px; height: 42px; flex: none; border-radius: 14px; display: grid; place-items: center; box-shadow: var(--press-sm); color: var(--muted); }
 .row .ic svg, .shared-link svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .shared-link { width: 100%; min-height: 52px; gap: 8px; margin: 20px 0 0; color: var(--ink); }
-.rows { overflow: hidden; padding: 4px 0; }
+/* Not clipped: on iPhones the moving ripple in a live row left a square edge over the card's round corners.
+   The first and last rows are rounded themselves instead. */
+.rows { padding: 4px 0; }
+.rows .row:first-child { border-top-left-radius: 24px; border-top-right-radius: 24px; }
+.rows .row:last-child { border-bottom-left-radius: 24px; border-bottom-right-radius: 24px; }
 .row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 68px; padding: 10px 16px 10px 20px; text-align: left; }
 .row + .row { border-top: 1px solid var(--line); }
 .row:active { box-shadow: var(--press-sm); }
 .row .t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .row .t .b { font-size: calc(18px * var(--ts)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .t .xs { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .t .at { font-size: calc(15px * var(--ts)); font-weight: 700; color: var(--red); overflow-wrap: anywhere; }
+.home-live .row .t .xs { white-space: normal; }
 .row .live i { display: block; }
 .row .pill { flex: none; }
 .go.sm { width: 40px; height: 40px; }
@@ -651,6 +657,7 @@ body.nogame nav.tabs { display: none; }
 .name-field:not(.need) .req { display: none; }
 .name-field input { font-size: calc(19px * var(--ts)); font-weight: 700; }
 .name-field.need input { box-shadow: var(--press), 0 0 0 2px var(--acc); }
+.use-name { display: block; min-height: 44px; margin-top: 10px; max-width: 100%; text-align: left; }
 .name-field input::placeholder { font-weight: 500; }
 
 /* Large text: trim the space around names so they still fit next to the score buttons */

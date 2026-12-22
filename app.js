@@ -248,6 +248,24 @@ const todaysGames = () => Object.entries(games).filter(([, g]) => g && g.day ===
   .map(([id, g]) => ({ id, ...normalize(structuredClone(g)) })).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 // A game's name: what the organizer called it, else where it is (games from before names existed).
 const gameTitle = g => g?.name || g?.location || 'Game';
+// Where it is, when the name doesn't already say so.
+const gamePlace = g => (g?.location && !sameName(g.location, gameTitle(g)) ? g.location : '');
+const fullTitle = g => [gameTitle(g), gamePlace(g)].filter(Boolean).join(' · ');
+// Today's other games with this name. `clash` can't be told apart from it: same place, or one of them has no place.
+// `twin` is at a different place, which is fine because the place is shown with the name.
+function sameNamed(title, place, exceptId = null) {
+  const n = cleanCourt(title);
+  const same = n ? todaysGames().filter(g => g.id !== exceptId && sameName(gameTitle(g), n)) : [];
+  const clash = same.find(g => !place || !g.location || sameName(g.location, place));
+  return { clash, twin: clash ? null : same[0] };
+}
+// A free name to offer instead: "Greg's Tuesday", else "Tuesday 2", "Tuesday 3"...
+function freeName(title, place, exceptId = null) {
+  const n = cleanCourt(title);
+  const tries = [...(me ? [`${me}'s ${n}`] : []), ...Array.from({ length: 20 }, (_, i) => `${n.slice(0, COURT_MAX - 3).trim()} ${i + 2}`)];
+  return tries.find(t => t.length <= COURT_MAX && !sameNamed(t, place, exceptId).clash) || '';
+}
+const clashText = g => `There's already a “${gameTitle(g)}” game ${gamePlace(g) ? `at ${g.location} ` : ''}today.`;
 // Player names live in the game, and in the organizer's groups on their own phone.
 let addHint = null;       // setup screen: { name } when the typed name is already on the list
 let lateHint = null;      // Players tab: the same for a late arrival
@@ -528,7 +546,7 @@ function render(force = false) {
   if (!gameId) tab = 'home';
   document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   const n = todaysGames().length;
-  $('#where').textContent = S ? `${offline ? 'Offline · ' : ''}${gameTitle(S)}` : gameId ? 'Loading…' : n ? `${n} game${n === 1 ? '' : 's'} today` : 'No game yet today';
+  $('#where').textContent = S ? `${offline ? 'Offline · ' : ''}${fullTitle(S)}` : gameId ? 'Loading…' : n ? `${n} game${n === 1 ? '' : 's'} today` : 'No game yet today';
   const meChip = $('#me-chip');
   const chip = `${GEAR}<span>${me ? esc(me) : 'Settings'}</span>`;
   if (chip !== shownChip) meChip.innerHTML = shownChip = chip;
@@ -625,12 +643,13 @@ function liveRow(g) {
   const here = players.filter(p => p.active !== false).length;
   const ci = currentIndex(g.rounds);
   const mineHere = me && players.some(p => sameName(p.name, me));
-  const bits = [g.location && !sameName(g.location, gameTitle(g)) ? g.location : '', `Round ${Math.min(ci + 1, Math.max(g.rounds.length, 1))}`, `${here} players`].filter(Boolean);
+  const place = gamePlace(g);
+  const bits = [`Round ${Math.min(ci + 1, Math.max(g.rounds.length, 1))}`, `${here} players`];
   // You're in it: say so. Following it on this phone without playing: you're watching.
   const tag = mineHere ? '<span class="pill green">You\'re playing</span>' : g.id === gameId ? '<span class="pill">Watching</span>' : '';
   return `<button class="row" data-open="${esc(g.id)}">
     <span class="live" aria-hidden="true"><i></i></span>
-    <span class="t"><span class="b">${esc(gameTitle(g))}</span><span class="xs muted">${esc(bits.join(' · '))}</span></span>
+    <span class="t"><span class="b">${esc(gameTitle(g))}</span>${place ? `<span class="at">${esc(place)}</span>` : ''}<span class="xs muted">${esc(bits.join(' · '))}</span></span>
     ${tag || `<span class="chev">${CHEVRON}</span>`}
   </button>`;
 }
@@ -938,12 +957,23 @@ function nameField() {
   return `<section class="name-field ${need ? 'need' : ''}">
     <label class="name-label" for="game-name">Name this game <span class="req">Required</span></label>
     <div class="field"><input id="game-name" data-draft-name value="${esc(draft.name)}" maxlength="${COURT_MAX}" placeholder="e.g. Monday Night Doubles" autocomplete="off" autocapitalize="words" enterkeyhint="done"></div>
-    <p class="xs muted" style="margin:8px 4px 0">Everyone sees this name on the home screen.</p>
+    <div id="name-note" aria-live="polite">${nameNote()}</div>
   </section>`;
+}
+// Under the name box: whether another game today already has this name.
+function nameNote() {
+  const { clash, twin } = sameNamed(draft.name, draft.location);
+  if (clash) {
+    const free = freeName(draft.name, draft.location);
+    return `<div class="hint warn">${esc(clashText(clash))} Pick a different name so nobody opens the wrong one.${free ? `<button class="chip use-name" data-use-name="${esc(free)}">Use “${esc(free)}”</button>` : ''}</div>`;
+  }
+  if (twin) return `<p class="xs muted" style="margin:8px 4px 0">There's also a “${esc(gameTitle(twin))}” at ${esc(twin.location)} today. Yours will show ${esc(draft.location)} under its name.</p>`;
+  return '<p class="xs muted" style="margin:8px 4px 0">Everyone sees this name on the home screen.</p>';
 }
 // The Start button's words and whether it can be tapped: a name first, then at least 4 players.
 function startState(n, verb) {
   if (!cleanCourt(draft.name)) return { off: true, text: 'Name the game to start' };
+  if (sameNamed(draft.name, draft.location).clash) return { off: true, text: 'Pick a different name' };
   if (n < 4) return { off: true, text: `${verb} at least 4 players${n ? ` (${n} so far)` : ''}` };
   return { off: false, text: `Start with ${n} players` };
 }
@@ -1041,7 +1071,7 @@ function viewPlayers() {
   const org = canManage();
   return `
   ${gameBar()}
-  <div class="hero"><div><div class="caps">${esc(gameTitle(S))}${S.location && !sameName(S.name, S.location) ? ` · ${esc(S.location)}` : ''}</div><div class="xl b" style="margin-top:8px">Players</div></div><div class="muted">${activeIds(S).length} here</div></div>
+  <div class="hero"><div><div class="caps">${esc(fullTitle(S))}</div><div class="xl b" style="margin-top:8px">Players</div></div><div class="muted">${activeIds(S).length} here</div></div>
   ${!org ? '' : lateFromGroup()}
   ${!org ? '' : `<section>
     <label class="caps" for="late-name">Add a player</label>
@@ -1282,7 +1312,7 @@ function renderSheet() {
     const ids = Object.entries(S.players).sort((a, b) => a[1].order - b[1].order).map(([id]) => id);
     const focused = document.activeElement?.id === 'game-rename';
     sh.innerHTML = `<div class="wrap"><div class="grab"></div>
-      <div class="sheet-h"><div><div class="caps">${esc(gameTitle(S))}</div><div class="lg b" style="margin-top:4px">Game options</div></div><button class="x" data-act="close" aria-label="Close">✕</button></div>
+      <div class="sheet-h"><div><div class="caps">${esc(fullTitle(S))}</div><div class="lg b" style="margin-top:4px">Game options</div></div><button class="x" data-act="close" aria-label="Close">✕</button></div>
       ${org ? `<section class="set">
         <label class="caps" for="game-rename">Game name</label>
         <div class="field"><input id="game-rename" data-game-rename value="${esc(gameTitle(S))}" maxlength="${COURT_MAX}" autocomplete="off" autocapitalize="words" enterkeyhint="done"></div>
@@ -1487,6 +1517,9 @@ let starting = false;
 function startGame() {
   const names = draft.names;
   if (!cleanCourt(draft.name)) { const el = $('#game-name'); el?.focus(); el?.scrollIntoView({ block: 'center' }); return toast('Give the game a name first'); }
+  // Another phone may have just started one with this name.
+  const { clash } = sameNamed(draft.name, draft.location);
+  if (clash) { render(true); $('#game-name')?.scrollIntoView({ block: 'center' }); return toast(clashText(clash)); }
   if (names.length < 4) return;
   const players = {};
   names.forEach((n, i) => { players[uid() + i] = { name: n, active: true, order: i }; });
@@ -1533,6 +1566,7 @@ document.addEventListener('click', e => {
   const d = t.dataset;
   if (d.tab) { tab = d.tab; lateHint = null; screen = null; window.scrollTo(0, 0); render(true); return; }
   if (d.nudgeKeep) { try { localStorage.setItem(NUDGE_KEY, d.nudgeKeep); } catch {} return render(true); }
+  if (d.useName) { draft.name = d.useName; shownHtml = null; return render(true); }
   if (d.groupStart) return openHere(d.groupStart);
   if (d.groupEdit) { screen = { kind: 'group', gid: d.groupEdit, from: screen?.kind === 'here' ? 'here' : null }; groupHint = null; window.scrollTo(0, 0); return render(true); }
   if (d.pick) {
@@ -1887,6 +1921,8 @@ document.addEventListener('input', e => {
     draft.name = e.target.value;
     // Update the Start button and the "required" glow as the name is typed, without redrawing the page.
     e.target.closest('.name-field')?.classList.toggle('need', !cleanCourt(draft.name));
+    const note = $('#name-note'), html = nameNote();
+    if (note && note.innerHTML !== html) note.innerHTML = html;
     const b = document.querySelector('[data-act="start"]');
     if (b) { const st = startState(draft.names.length, b.dataset.verb || 'Add'); b.disabled = st.off; b.textContent = st.text; }
     return;
@@ -1932,6 +1968,8 @@ document.addEventListener('change', e => {
   if (e.target.dataset?.gameRename !== undefined) {
     const n = cleanCourt(e.target.value);
     if (!n || !S || n === S.name) { e.target.value = gameTitle(S); return; }
+    const { clash } = sameNamed(n, S.location, gameId);
+    if (clash) { e.target.value = gameTitle(S); return toast(`${clashText(clash)} Try another name.`); }
     return mutate(s => { if (!s) return; s.name = n; return s; }, 'Game renamed');
   }
   const i = e.target.dataset?.courtRename;

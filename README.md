@@ -32,8 +32,9 @@ The line under the name on the home screen changes every 15 minutes; edit the li
   played last. Newcomers can be added on the spot, and the rest of the group shows as one-tap late arrivals.
   "Send a copy to a helper" shares a link that adds the group to another phone (or paste it under
   "Add a group someone shared with you", e.g. into the home screen app on iPhone). Groups never go to the database.
-- Game names: each game has a name (the group's, with the organizer's name added if that's taken today), so
-  several games at the same place are easy to tell apart. Today's games are listed under their place
+- Same name twice: the place shows with a game's name, so "Tuesday" at Barney Farms and "Tuesday" at MN are easy to
+  tell apart. A second game with the same name at the same place (or with no place) on the same day has to pick
+  another name, and the app offers a free one
 - Games to 11, win by 2 by default. Setting up a game (or a group) you can switch it to win by 1; the organizer
   can change it during the game with the switch under the round on the Courts tab
 - Every game has a name: you type it when setting up (with or without a group), and the organizer can rename it
