@@ -1056,7 +1056,7 @@ function whenField() {
       ${later ? `<button class="when-time ${draft.hour ? '' : 'need'}" data-act="time" aria-expanded="${timeOpen}">${CLOCK}<span id="when-time">${draft.hour ? timeLabel(draftTime()) : 'Pick a time'}</span></button>` : ''}
     </div>
     ${calMonth ? `<div class="card drop">${calendar(calMonth)}${later && !draft.planId ? '<button class="linkbtn drop-end" data-act="when-now">Play now instead</button>' : ''}</div>` : ''}
-    ${timeOpen ? `<div class="card drop"><div class="wheels">${Object.entries(WHEELS).map(([k, w]) => `<div class="wheel" data-wheel="${k}" role="spinbutton" tabindex="0" aria-label="${w.label}">${Array(w.laps).fill(w.items.map(x => `<div>${x}</div>`).join('')).join('')}</div>`).join('')}</div><button class="linkbtn drop-end" data-act="time">Done</button></div>` : ''}
+    ${timeOpen ? `<div class="card drop"><div class="wheels">${Object.entries(WHEELS).map(([k, w]) => `<div class="wheel" data-wheel="${k}" role="spinbutton" tabindex="0" aria-label="${w.label}">${Array(w.laps).fill(w.items.map(x => `<div>${x}</div>`).join('')).join('')}</div>`).join('')}</div><div class="drop-btns"><button class="linkbtn" data-act="time">Done</button>${draft.planId ? '' : '<button class="linkbtn" data-act="when-now">Play now</button>'}</div></div>` : ''}
   </section>`;
 }
 // The time wheel: three columns that scroll and settle on a value. Hours and minutes repeat enough times to feel

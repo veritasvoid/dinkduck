@@ -698,6 +698,7 @@ body.nogame nav.tabs { display: none; }
 .when-row .need, .when-row [aria-expanded="true"] { box-shadow: var(--press), 0 0 0 2px var(--acc); }
 .drop { margin-top: 12px; padding: 10px 12px 12px; scroll-margin-bottom: calc(var(--bar-h, 0px) + 12px); }
 .drop-end { display: flex; justify-content: center; margin: 8px auto 0; }
+.drop-btns { display: flex; justify-content: center; gap: 12px; margin-top: 8px; }
 .wheels { position: relative; display: grid; grid-template-columns: repeat(3, 72px); justify-content: center; gap: 8px; }
 .wheels::before { content: ''; position: absolute; left: 0; right: 0; top: 80px; height: 40px; border-radius: 20px; box-shadow: var(--press-sm); }
 .wheel {
