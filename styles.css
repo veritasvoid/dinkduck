@@ -580,11 +580,6 @@ body.nogame nav.tabs { display: none; }
 @media (max-width: 374px) { .brand.big { font-size: 38px; } }
 .home-go { margin-top: 28px; min-height: 62px; border-radius: 31px; font-size: calc(19px * var(--ts)); }
 .home-go svg, .gcard .go svg { width: 22px; height: 22px; fill: var(--on-acc); stroke: var(--on-acc); stroke-width: 1.5; stroke-linejoin: round; }
-.home-quick { margin-top: 28px; }
-.quick-chips { display: flex; flex-wrap: wrap; gap: 12px; }
-.chip.quick { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; max-width: 100%; color: var(--ink); }
-.chip.quick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chip.quick svg { width: 14px; height: 14px; flex: none; fill: var(--acc); stroke: var(--acc); stroke-width: 1.5; stroke-linejoin: round; }
 .home-live { margin-top: 32px; }
 .live-h { display: inline-flex; align-items: center; gap: 8px; }
 
@@ -620,6 +615,10 @@ body.nogame nav.tabs { display: none; }
 .row .t .xs { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .t .at { font-size: calc(15px * var(--ts)); font-weight: 700; color: var(--red); overflow-wrap: anywhere; }
 .home-live .row .t .xs { white-space: normal; }
+/* Parts with a dot between them. When one wraps to a new line its dot lands in the clipped strip on the left, so none is left hanging */
+.home-live .row .t .dots { display: flex; flex-wrap: wrap; margin-left: -0.8em; clip-path: inset(0 0 0 0.8em); }
+.dots > * { position: relative; padding-left: 0.8em; }
+.dots > *::before { content: '·'; position: absolute; left: 0; width: 0.8em; text-align: center; font-weight: 400; }
 .row .live i { display: block; }
 .row .pill { flex: none; }
 .go.sm { width: 40px; height: 40px; }
