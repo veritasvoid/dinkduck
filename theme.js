@@ -41,12 +41,12 @@
 
   // Sunrise and sunset for the local day containing `date` (standard sunrise equation, ~1 min accuracy).
   function sunTimes(date, lat, lon) {
-    var rad = Math.PI / 180, J2000 = 2451545, J0 = 0.0009;
+    var rad = Math.PI / 180, J2000 = 2451545;
     var noon = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12);
     var d = noon.getTime() / 86400000 + 2440587.5 - J2000;
     var lw = -lon * rad, phi = lat * rad;
-    var n = Math.round(d - J0 - lw / (2 * Math.PI));
-    var ds = J0 + lw / (2 * Math.PI) + n;
+    var n = Math.round(d - lw / (2 * Math.PI));
+    var ds = lw / (2 * Math.PI) + n;
     var M = rad * (357.5291 + 0.98560028 * ds);
     var C = rad * (1.9148 * Math.sin(M) + 0.02 * Math.sin(2 * M) + 0.0003 * Math.sin(3 * M));
     var L = M + C + rad * 102.9372 + Math.PI;
@@ -56,7 +56,7 @@
     if (cosW > 1) return { polar: 'night' };
     if (cosW < -1) return { polar: 'day' };
     var w = Math.acos(cosW);
-    var jSet = J2000 + J0 + (w + lw) / (2 * Math.PI) + n + 0.0053 * Math.sin(M) - 0.0069 * Math.sin(2 * L);
+    var jSet = J2000 + (w + lw) / (2 * Math.PI) + n + 0.0053 * Math.sin(M) - 0.0069 * Math.sin(2 * L);
     var jRise = jNoon - (jSet - jNoon);
     var toDate = function (j) { return new Date((j - 2440587.5) * 86400000); };
     return { rise: toDate(jRise), set: toDate(jSet) };

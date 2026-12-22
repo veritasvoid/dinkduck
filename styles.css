@@ -552,7 +552,7 @@ body.nogame nav.tabs { display: none; }
 .sun-l b { display: block; font-size: calc(14px * var(--ts)); font-weight: 800; color: var(--ink); }
 .sun-l.l { left: 2px; text-align: left; }
 .sun-l.r { right: 2px; text-align: right; }
-@media (max-width: 374px) { .sun-l { bottom: calc(100% + 72px); } }
+@media (max-width: 374px) { .sun-l { bottom: calc(100% + 72px); } .sun-l b { font-size: min(15px, calc(14px * var(--ts))); } }
 /* Alerts and settings, one on each side of the badge, each with a small label under it */
 .hero-btns .bell, .set-btn { position: absolute; top: 16px; width: 44px; height: 44px; }
 .hero-btns .bell { left: 22px; }
