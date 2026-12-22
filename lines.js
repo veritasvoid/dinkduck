@@ -4,26 +4,12 @@
 (function () {
   var EVERY = 15 * 60 * 1000;
   var LINES = [
-    'Dedicated to anyone who has lost points to inanimate objects.',
-    'It was out. It\'s always out.',
-    'For everyone who\'s been personally attacked by the net.',
-    'Dink responsibly. Duck immediately.',
-    'One more game, said everyone, four games ago.',
-    'Proudly sponsored by the net, undefeated since forever.',
-    'Stay out of the kitchen. Yes, you.',
-    'The ball has holes. So does our defense.',
-    'Where the net always wins and the excuses never end.',
-    'Zero, zero, two. Wait, who\'s serving?',
-    'Powered by sore knees and unreasonable confidence.',
-    '“Yours!” The last word before every lost point.',
-    'Come for the exercise, stay for the arguments.',
-    'My paddle is fine. It\'s the wind.',
-    'If you can\'t beat them, blame your partner.',
-    'Soft hands, loud opinions.',
-    'Warning: lobs may cause sudden regret.',
-    'Nice shot! Sure, we believe you meant that.',
-    'Nobody remembers the score. Somebody check the app.',
-    'Eat, sleep, dink, apologize to your partner.',
+    'Greg called it out. The ball was still in the air.',
+    'Greg says he\'s a 4.0. Greg also says he\'s five minutes away.',
+    'Greg apologized to the net. They\'re working things out.',
+    'Greg\'s knee can predict rain. It has never predicted a lob.',
+    'Greg blamed the paddle. The paddle has been cleared of all wrongdoing.',
+    'Greg covers his half of the court and, emotionally, yours.',
   ];
   function line(now) { return LINES[Math.floor((now || Date.now()) / EVERY) % LINES.length]; }
   // Put the current line on the page, touching it only when it has changed.
