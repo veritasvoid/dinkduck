@@ -525,13 +525,9 @@ body.home header.top { display: none; }
 :root[data-boot="game"] body > * { visibility: hidden; }
 body.home main { padding-top: calc(8px + var(--safe-t)); }
 body.nogame nav.tabs { display: none; }
-.home-top { display: flex; justify-content: flex-end; gap: 12px; min-height: 44px; margin: 4px 0 -8px; }
-.set-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; max-width: 180px; color: var(--ink); }
-.set-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.set-chip svg { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--acc); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 /* A raised plaque: the logo is a thick badge standing off its top edge, the name is engraved into it,
    and the dedication sits in a pressed-in groove. --badge-cast is the badge's shadow on the plaque. */
-.home-hero { --badge-cast: rgba(90, 84, 76, 0.55); display: flow-root; text-align: center; margin-top: 80px; padding: 0 16px 18px; border-radius: 32px; background-color: var(--paper); box-shadow: var(--raise); }
+.home-hero { --badge-cast: rgba(90, 84, 76, 0.55); position: relative; display: flow-root; text-align: center; margin-top: 116px; padding: 0 16px 18px; border-radius: 32px; background-color: var(--paper); box-shadow: var(--raise); }
 .home-hero .coin { position: relative; width: 164px; height: 164px; margin: -74px auto 14px; }
 .home-hero .coin img {
   display: block; width: 100%; height: 100%;
@@ -541,6 +537,36 @@ body.nogame nav.tabs { display: none; }
 .home-hero .coin::after {
   content: ''; position: absolute; left: 8px; top: 5px; width: 148px; height: 148px; border-radius: 50%; pointer-events: none;
   background: radial-gradient(ellipse 75% 48% at 36% 12%, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.08) 62%, transparent 64%), radial-gradient(circle, transparent 62%, rgba(0, 0, 0, 0.28) 72%);
+}
+/* The sun's arc over the badge (sun.js), with the times in the corners where the arc leaves room. The card's top edge is the horizon it rises from and sets behind. */
+.sun-arc { position: absolute; left: 50%; bottom: 100%; width: 212px; height: 114px; margin-left: -106px; overflow: visible; }
+.sun-path, .sun-trail { fill: none; stroke-linecap: round; }
+.sun-path { stroke: var(--muted); stroke-opacity: 0.45; stroke-width: 2.5; stroke-dasharray: 0.1 7; }
+.sun-trail { stroke-width: 3.5; }
+.sun-trail[data-night] { stroke: #7d89a6; }
+.moon-dark { fill: #6d7890; }
+.moon-rim { fill: none; stroke: #6d7890; stroke-width: 1; }
+[data-theme="dark"] .moon-dark { fill: #33373f; }
+[data-theme="dark"] .moon-rim { stroke: rgba(255, 255, 255, 0.25); }
+.sun-l { position: absolute; bottom: calc(100% + 66px); font-size: max(12px, calc(12px * var(--ts))); line-height: 1.35; color: var(--muted); white-space: nowrap; }
+.sun-l b { display: block; font-size: calc(14px * var(--ts)); font-weight: 800; color: var(--ink); }
+.sun-l.l { left: 2px; text-align: left; }
+.sun-l.r { right: 2px; text-align: right; }
+@media (max-width: 374px) { .sun-l { bottom: calc(100% + 72px); } }
+/* Alerts and settings, one on each side of the badge, each with a small label under it */
+.hero-btns .bell, .set-btn { position: absolute; top: 16px; width: 44px; height: 44px; }
+.hero-btns .bell { left: 22px; }
+.set-btn { right: 22px; display: grid; place-items: center; border-radius: 50%; background: var(--paper); box-shadow: var(--raise-sm); transition: box-shadow 0.15s; }
+.set-btn:active { box-shadow: var(--press-sm); }
+.set-btn svg { width: 20px; height: 20px; fill: none; stroke: var(--acc); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.hero-btns .bell::after, .set-btn span { position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); max-width: 82px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: max(12px, calc(12px * var(--ts))); line-height: 1.35; font-weight: 700; color: var(--muted); }
+.hero-btns .bell::after { content: 'Alerts off'; }
+.hero-btns .bell.on::after { content: 'Alerts'; }
+@media (max-width: 374px) {
+  .hero-btns .bell { left: 10px; }
+  .set-btn { right: 10px; }
+  .hero-btns .bell::after, .set-btn span { max-width: 60px; }
+  .hero-btns .bell::after { content: 'Alerts'; }
 }
 /* Engraved: a dark edge at the top left, a lit one at the bottom right */
 .brand.big { font-size: 44px; line-height: 1.1; color: #33363b; text-shadow: 1px 1.5px 0 #fff, -1px -1px 1px rgba(0, 0, 0, 0.45); }
@@ -559,13 +585,6 @@ body.nogame nav.tabs { display: none; }
 .chip.quick { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; max-width: 100%; color: var(--ink); }
 .chip.quick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip.quick svg { width: 14px; height: 14px; flex: none; fill: var(--acc); stroke: var(--acc); stroke-width: 1.5; stroke-linejoin: round; }
-.home-cards { display: flex; flex-direction: column; gap: 16px; margin-top: 28px; }
-.day-card { padding: 16px 18px; }
-.day-h { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-.day-h b { color: var(--ink); }
-.day-sub { margin: 6px 0 0; }
-.sunbar { height: 8px; border-radius: 4px; box-shadow: var(--press-sm); margin: 12px 0 6px; overflow: hidden; }
-.sunbar i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--mustard), var(--acc)); }
 .home-live { margin-top: 32px; }
 .live-h { display: inline-flex; align-items: center; gap: 8px; }
 

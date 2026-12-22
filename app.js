@@ -602,6 +602,7 @@ function render(force = false) {
   }
   shownView = view; shownHtml = html;
   ddLines.show(); // the line under the name (lines.js)
+  ddSun.show(); // the sun over the logo (sun.js)
   // Don't redraw a sheet while something is being typed in it.
   if (sheetState && sheetState.type !== 'newp' && sheetState.type !== 'paste' && !(sheetState.type === 'options' && document.activeElement?.id === 'game-rename') && document.activeElement?.id !== 'me-name') renderSheet();
   fitBottomBar();
@@ -728,37 +729,13 @@ function viewPlan() {
   ${org ? '<button class="btn soft end-day" data-act="plan-cancel">Cancel this game</button>' : ''}`;
 }
 
-// Daylight today, from the same sunrise math as auto dark mode. The place is a guess from the phone's
-// time zone (Arizona is Phoenix), so no location permission is needed.
-const hm = t => new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(t);
-function daylightCard() {
-  const th = window.ddTheme;
-  if (!th?.place || !th?.sunTimes) return '';
-  const now = new Date(), [lat, lon] = th.place();
-  const s = th.sunTimes(now, lat, lon);
-  if (!s.rise || !s.set) return '';
-  if (now >= s.set) {
-    const t = th.sunTimes(new Date(now.getTime() + 86400000), lat, lon);
-    return `<section class="card day-card"><div class="day-h"><span class="b">🌙 Sun's down</span>${t.rise ? `<span class="xs muted">Sunrise ${hm(t.rise)}</span>` : ''}</div>
-      <p class="xs muted day-sub">Sunset today was ${hm(s.set)}.</p></section>`;
-  }
-  if (now < s.rise) {
-    return `<section class="card day-card"><div class="day-h"><span class="b">🌅 Not up yet</span><span class="xs muted">Sunrise ${hm(s.rise)}</span></div>
-      <p class="xs muted day-sub">Sunset today is ${hm(s.set)}.</p></section>`;
-  }
-  const left = Math.round((s.set - now) / 60000);
-  const pct = Math.round(((now - s.rise) / (s.set - s.rise)) * 100);
-  const leftTxt = left >= 60 ? `${Math.floor(left / 60)}h ${left % 60}m` : `${left}m`;
-  return `<section class="card day-card"><div class="day-h"><span class="b">☀️ Daylight today</span><span class="xs muted"><b>${leftTxt}</b> left</span></div>
-    <div class="sunbar" role="img" aria-label="${leftTxt} of daylight left"><i style="width:${pct}%"></i></div>
-    <div class="day-h xs muted"><span>Sunrise ${hm(s.rise)}</span><span>Sunset ${hm(s.set)}</span></div></section>`;
-}
-
 // The logo, name and dedication live in index.html so they show before this file has loaded.
-const HOME_HERO = (() => { const el = document.querySelector('.home-hero').cloneNode(true); el.querySelector('script')?.remove(); el.querySelector('.dedication').textContent = ''; return el.outerHTML; })();
+const HOME_HERO = (() => { const el = document.querySelector('.home-hero').cloneNode(true); el.querySelector('script')?.remove(); el.querySelector('.dedication').textContent = ''; el.querySelector('.sun').textContent = ''; return el.outerHTML; })();
+// The same block with its two buttons, one on each side of the logo: alerts, and settings with your name.
+const homeHero = () => HOME_HERO.replace('<div class="hero-btns"></div>', () => `<div class="hero-btns">${bellButton()}<button class="set-btn" data-act="who" aria-label="Settings">${GEAR}<span>${me ? esc(me) : 'Settings'}</span></button></div>`);
 
-// Home: the logo, one Start a game button, then any games running today, your groups as quick-start
-// chips and today's daylight.
+// Home: the logo with the sun over it (sun.js), one Start a game button, then any games running today
+// and your groups as quick-start chips.
 function viewHome() {
   const list = todaysGames().sort((a, b) => (b.id === gameId) - (a.id === gameId));
   const live = list.length ? `<section class="home-live">
@@ -774,14 +751,12 @@ function viewHome() {
     <div class="quick-chips">${quick.map(g => `<button class="chip quick" data-group-start="${esc(g.id)}">${PLAY}<span>${esc(g.name)}</span></button>`).join('')}</div>
   </section>` : '';
   return `
-  <div class="home-top">${bellButton()}<button class="chip ghost set-chip" data-act="who" aria-label="Settings">${GEAR}<span>${me ? esc(me) : 'Settings'}</span></button></div>
-  ${HOME_HERO}
+  ${homeHero()}
   <button class="btn home-go" data-act="start-page">${PLAY}Start a game</button>
   <button class="linkbtn plan-link" data-act="schedule-page">${CAL}Schedule one for later</button>
   ${live}
   ${soon}
-  ${chips}
-  <div class="home-cards">${daylightCard()}</div>`;
+  ${chips}`;
 }
 
 // Start a game: your groups, a one-off game, and adding a group someone shared.
@@ -1597,7 +1572,7 @@ const BELL_OFF = BELL + '<path d="M3 3l18 18"/>';
 const bellClass = () => 'bell ' + alertStatus;
 const bellLabel = () => (alertStatus === 'on' ? 'Round alerts are on. Tap to turn off' : 'Round alerts are off. Tap to turn on');
 const bellHtml = () => `<svg viewBox="0 0 24 24" fill="${alertStatus === 'on' ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${alertStatus === 'on' ? BELL : BELL_OFF}</svg>`;
-// The bell sits beside the settings button: in the header, and on the home screen, which has its own.
+// The bell sits beside the settings button in the header, and across the logo from it on the home screen.
 const bellButton = () => `<button class="${bellClass()}" data-act="bell" aria-label="${bellLabel()}">${bellHtml()}</button>`;
 function renderBell() {
   document.querySelectorAll('.bell').forEach(b => { b.innerHTML = bellHtml(); b.className = bellClass(); b.setAttribute('aria-label', bellLabel()); });
