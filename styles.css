@@ -688,3 +688,21 @@ body.nogame nav.tabs { display: none; }
 .recap li .n { width: 24px; flex: none; color: var(--muted); }
 .recap li .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recap li .muted { font-weight: 600; }
+
+/* Scheduling a game: the week ahead as buttons, then any date and a time */
+.days { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
+.days button { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 58px; border-radius: 18px; box-shadow: var(--raise-sm); font-size: calc(16px * var(--ts)); line-height: 1.25; }
+.days button span { font-size: max(12px, calc(13px * var(--ts))); color: var(--muted); }
+.days button.on { box-shadow: var(--press-sm), 0 0 0 2px var(--acc); }
+.when-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(140px * var(--ts)), 1fr)); gap: 16px 12px; margin-top: 18px; }
+.when-row > div { min-width: 0; }
+.when-row input { -webkit-appearance: none; appearance: none; width: 100%; padding: 0 16px; font-weight: 700; text-align: left; }
+.when-row input::-webkit-date-and-time-value { text-align: left; }
+:root[data-theme="dark"] .when-row input { color-scheme: dark; }
+.plan-link { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 48px; margin: 14px 0 0; }
+.plan-link svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.plan-title { overflow-wrap: anywhere; }
+.facts { padding: 6px 20px; }
+.facts > div { display: flex; justify-content: space-between; gap: 16px; padding: 12px 0; }
+.facts > div + div { border-top: 1px solid var(--line); }
+.facts .b { text-align: right; min-width: 0; overflow-wrap: anywhere; }

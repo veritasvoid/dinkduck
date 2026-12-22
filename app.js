@@ -21,6 +21,17 @@ const arr = v => (v == null ? [] : Array.isArray(v) ? v : Object.keys(v).sort((a
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const clock = t => new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' }).format(new Date(t));
 
+// Days are 'YYYY-MM-DD', so they sort and compare as plain text. Times are 'HH:MM', as the organizer typed them.
+const DAY = /^\d{4}-\d\d-\d\d$/, TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+const PLAN_AHEAD = 90; // how many days ahead a game can be scheduled
+const dayDate = d => { const [y, m, day] = d.split('-').map(Number); return new Date(Date.UTC(y, m - 1, day, 12)); };
+const addDays = (d, n) => new Date(dayDate(d).getTime() + n * 86_400_000).toISOString().slice(0, 10);
+const dayDateText = d => new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(dayDate(d)); // "Tue, Dec 29"
+const dayLabel = d => (d === today() ? 'Today' : d === addDays(today(), 1) ? 'Tomorrow' : dayDateText(d));
+// The same, for the middle of a sentence: "today", "tomorrow", "on Tue, Dec 29".
+const onDay = d => (d === today() || d === addDays(today(), 1) ? dayLabel(d).toLowerCase() : `on ${dayLabel(d)}`);
+const timeLabel = t => { const [h, m] = t.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+
 // Games come from a shared database, so nothing in them is trusted: ids keep only plain characters, numbers
 // are numbers, and anything that isn't shaped like a game is dropped. Names are escaped where they're shown.
 const PLAIN_ID = /^[\w-]{1,40}$/;
@@ -36,6 +47,9 @@ function normalize(s) {
   s.players = Object.fromEntries(Object.entries(obj(s.players)).filter(([id, p]) => PLAIN_ID.test(id) && p && typeof p === 'object')
     .map(([id, p], i) => [id, { ...p, name: String(p.name ?? '?').slice(0, 30), order: Number.isFinite(p.order) ? p.order : i }]));
   s.courts = whole(s.courts, 1, 4, 2);
+  s.planned = s.planned === true;
+  if (!s.planned) delete s.planned;
+  if (!TIME.test(s.time)) delete s.time;
   s.rounds = arr(s.rounds).map(r => ({
     games: arr(r?.games).filter(g => g && typeof g === 'object').map((g, i) => {
       const { skipped, ...rest } = g;
@@ -98,7 +112,7 @@ let homeCourt = (() => {
 })();
 const saveHome = () => { try { localStorage.setItem(HOME_KEY, homeCourt); } catch {} };
 const homePlace = () => (homeCourt && courtIndex(homeCourt) !== -1 ? courts[courtIndex(homeCourt)] : '');
-let draft = { location: '', courts: 2, rounds: null, names: [], name: '', groupId: null, winBy: 2 };
+let draft = { location: '', courts: 2, rounds: null, names: [], name: '', groupId: null, winBy: 2, when: 'now', day: '', time: '', planId: null };
 
 // ---------- My groups ----------
 // Each organizer keeps their own groups on this phone, the same way as courts: a name, the usual
@@ -131,7 +145,7 @@ const findGroup = id => groups.find(g => g.id === id) || null;
 // Most recent players first, so the usual crowd is at the top of a big group.
 const sortedPlayers = g => [...g.players].sort((a, b) => (b.last || '').localeCompare(a.last || '') || a.name.localeCompare(b.name));
 const inGroup = (g, n) => g.players.find(p => sameName(p.name, n));
-let screen = null;        // full-screen step before a game: { kind: 'here' | 'group', gid, from }
+let screen = null;        // full-screen step before a game: { kind: 'start' | 'here' | 'setup' | 'group' | 'plan', gid, id, from, later }
 let hereFilter = '';      // "Find a name" on the Who's here screen
 let placeOpen = false;    // Who's here: place and courts picker shown
 let groupHint = null;     // group page: a name that's already in the group
@@ -244,28 +258,43 @@ function lockedReason() {
   if (!isAllowed(pid)) return 'The organizer hasn\'t let you edit yet. They can do it in Game options on the Courts tab.';
   return 'Hang on, linking this phone…';
 }
-const todaysGames = () => Object.entries(games).filter(([, g]) => g && g.day === today() && g.players)
-  .map(([id, g]) => ({ id, ...normalize(structuredClone(g)) })).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+const gamesWhere = test => Object.entries(games).filter(([, g]) => g && g.players && test(g))
+  .map(([id, g]) => ({ id, ...normalize(structuredClone(g)) }));
+const todaysGames = () => gamesWhere(g => g.day === today() && g.planned !== true).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+// ---------- Scheduled games ----------
+// A game for later is saved with the others, marked `planned: true`, with its day, maybe a time, whoever is coming so
+// far and no rounds. On the day the organizer ticks who's here and starts it: same id, so a shared link keeps working.
+// Until then only the organizer's phone can change it.
+const isPlan = g => g?.planned === true && typeof g.day === 'string' && DAY.test(g.day) && g.day >= today() && g.day <= addDays(today(), PLAN_AHEAD);
+const plannedGames = () => gamesWhere(isPlan).sort((a, b) => a.day.localeCompare(b.day) || (a.time || '99').localeCompare(b.time || '99') || (a.createdAt || 0) - (b.createdAt || 0));
+const planById = id => { const g = games[id]; return isPlan(g) && g.players ? { id, ...normalize(structuredClone(g)) } : null; };
+// Anything that isn't today's or still to come is over, and gets cleared.
+const isOver = g => g.day !== today() && !isPlan(g);
+const whenText = g => [dayLabel(g.day), g.time ? timeLabel(g.time) : ''].filter(Boolean).join(' · ');
+// The day the game being set up is for.
+const draftDay = () => (draft.when === 'later' && draft.day > today() ? draft.day : today());
 // A game's name: what the organizer called it, else where it is (games from before names existed).
 const gameTitle = g => g?.name || g?.location || 'Game';
 // Where it is, when the name doesn't already say so.
 const gamePlace = g => (g?.location && !sameName(g.location, gameTitle(g)) ? g.location : '');
 const fullTitle = g => [gameTitle(g), gamePlace(g)].filter(Boolean).join(' · ');
-// Today's other games with this name. `clash` can't be told apart from it: same place, or one of them has no place.
+// That day's other games with this name, scheduled ones included. `clash` can't be told apart from it: same place, or one of them has no place.
 // `twin` is at a different place, which is fine because the place is shown with the name.
-function sameNamed(title, place, exceptId = null) {
+function sameNamed(title, place, exceptId = null, day = today()) {
   const n = cleanCourt(title);
-  const same = n ? todaysGames().filter(g => g.id !== exceptId && sameName(gameTitle(g), n)) : [];
+  const same = n ? gamesWhere(g => g.day === day).filter(g => g.id !== exceptId && sameName(gameTitle(g), n)) : [];
   const clash = same.find(g => !place || !g.location || sameName(g.location, place));
   return { clash, twin: clash ? null : same[0] };
 }
 // A free name to offer instead: "Greg's Tuesday", else "Tuesday 2", "Tuesday 3"...
-function freeName(title, place, exceptId = null) {
+const draftNamed = () => sameNamed(draft.name, draft.location, draft.planId, draftDay());
+function freeName(title, place, exceptId = null, day = today()) {
   const n = cleanCourt(title);
   const tries = [...(me ? [`${me}'s ${n}`] : []), ...Array.from({ length: 20 }, (_, i) => `${n.slice(0, COURT_MAX - 3).trim()} ${i + 2}`)];
-  return tries.find(t => t.length <= COURT_MAX && !sameNamed(t, place, exceptId).clash) || '';
+  return tries.find(t => t.length <= COURT_MAX && !sameNamed(t, place, exceptId, day).clash) || '';
 }
-const clashText = g => `There's already a “${gameTitle(g)}” game ${gamePlace(g) ? `at ${g.location} ` : ''}today.`;
+const clashText = g => `There's already a “${gameTitle(g)}” game ${gamePlace(g) ? `at ${g.location} ` : ''}${onDay(g.day)}.`;
 // Player names live in the game, and in the organizer's groups on their own phone.
 let addHint = null;       // setup screen: { name } when the typed name is already on the list
 let lateHint = null;      // Players tab: the same for a late arrival
@@ -304,9 +333,8 @@ function shortDate(d) {
   if (!d) return '';
   const t = today();
   if (d === t) return 'Today';
-  const [y, m, day] = d.split('-').map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, day, 12));
-  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', ...(y !== +t.slice(0, 4) ? { year: 'numeric' } : {}), timeZone: 'UTC' }).format(dt);
+  const dt = dayDate(d);
+  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', ...(d.slice(0, 4) !== t.slice(0, 4) ? { year: 'numeric' } : {}), timeZone: 'UTC' }).format(dt);
 }
 
 const name = id => S?.players?.[id]?.name ?? '?';
@@ -558,9 +586,9 @@ function render(force = false) {
   document.body.classList.toggle('home', (!screen && tab === 'home') || screen?.kind === 'start');
   document.body.classList.toggle('nogame', !gameId);
   // Cards pop in when you arrive on a screen, not each time it's redrawn (a switch flipped, a score saved).
-  const view = [gameId, screen?.kind, screen?.gid, tab].join('|');
+  const view = [gameId, screen?.kind, screen?.gid || screen?.id, tab].join('|');
   const same = view === shownView;
-  const html = screen ? ({ start: viewStart, here: viewHere, group: viewGroup, setup: viewSetup })[screen.kind]()
+  const html = screen ? ({ start: viewStart, here: viewHere, group: viewGroup, setup: viewSetup, plan: viewPlan })[screen.kind]()
     : ({ home: viewHome, live: viewLive, standings: viewStandings, players: viewPlayers })[tab]();
   if (!same || html !== shownHtml) {
     const kept = same ? FREE_TEXT.map(id => [id, document.getElementById(id)?.value]).filter(([, t]) => t) : [];
@@ -613,6 +641,7 @@ function gameCard(g, ri, gi, big = true) {
 const CHEVRON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
 const PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg>';
 const PENCIL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>';
+const CAL = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8 3v4M16 3v4"/></svg>';
 const BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
 const LINK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>';
 const GEAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
@@ -654,6 +683,46 @@ function liveRow(g) {
   </button>`;
 }
 
+// A scheduled game, as one row under Coming up.
+function planRow(g) {
+  const n = Object.keys(g.players).length, place = gamePlace(g);
+  const mineHere = me && Object.values(g.players).some(p => sameName(p.name, me));
+  return `<button class="row" data-plan="${esc(g.id)}">
+    <span class="ic">${CAL}</span>
+    <span class="t"><span class="b">${esc(gameTitle(g))}</span>${place ? `<span class="at">${esc(place)}</span>` : ''}<span class="xs muted"><b>${esc(whenText(g))}</b> · ${n}&nbsp;player${n === 1 ? '' : 's'}</span></span>
+    ${mineHere ? '<span class="pill green">You\'re in</span>' : `<span class="chev">${CHEVRON}</span>`}
+  </button>`;
+}
+
+// A scheduled game's own page: when, where and who's coming. The organizer changes, starts or cancels it here.
+function viewPlan() {
+  const back = `<div class="topbar"><button class="back" data-act="back">${BACK}Back</button></div>`;
+  const g = planById(screen.id);
+  if (!g) return `${back}<div class="empty"><div class="lg b">This game isn't scheduled anymore</div><p class="muted">The organizer may have cancelled it.</p></div>`;
+  const ps = Object.values(g.players).sort((a, b) => a.order - b.order);
+  const org = isOrganizer(g), isToday = g.day === today();
+  const who = g.host ? esc(g.host) : 'the organizer';
+  const facts = [['When', whenText(g)], ['Place', g.location || 'No place'], ['Courts', g.courts], ['Games', `To 11 · win by ${winByOf(g)}`]];
+  return `
+  ${back}
+  <div class="hero tight"><div><div class="caps">Scheduled game</div><div class="xl b plan-title" style="margin-top:8px">${esc(gameTitle(g))}</div></div></div>
+  <section class="card facts">${facts.map(([k, v]) => `<div><span class="muted">${k}</span><span class="b">${esc(v)}</span></div>`).join('')}</section>
+  <section class="stack">
+    ${org ? `${isToday ? `<button class="btn" data-act="plan-start">Who's here? Start it</button>` : ''}
+    <button class="btn plain" data-act="plan-share">Share link</button>
+    <button class="btn plain" data-act="plan-edit">Change day, place or players</button>`
+    : '<button class="btn plain" data-act="plan-share">Share link</button>'}
+    <p class="xs muted" style="margin:10px 4px 0">${org
+    ? isToday ? 'Tick who showed up, then start. The rounds are made for whoever is here.' : `On the day, open this game, tick who showed up and start it. Only this phone can change or start it.`
+    : `To change anything, ask ${who}. The rounds show up here once they start the game.`}</p>
+  </section>
+  <section>
+    <div class="sec-h"><span class="caps">Coming so far · ${ps.length}</span></div>
+    <div class="chips">${ps.map(p => `<span class="chip sit">${me && sameName(p.name, me) ? `<span class="me-name">${esc(p.name)}</span>` : esc(p.name)}</span>`).join('')}</div>
+  </section>
+  ${org ? '<button class="btn soft end-day" data-act="plan-cancel">Cancel this game</button>' : ''}`;
+}
+
 // Daylight today, from the same sunrise math as auto dark mode. The place is a guess from the phone's
 // time zone (Arizona is Phoenix), so no location permission is needed.
 const hm = t => new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(t);
@@ -690,6 +759,10 @@ function viewHome() {
   const live = list.length ? `<section class="home-live">
     <div class="sec-h"><span class="caps live-h"><i class="dot on"></i>Live now</span></div>
     <div class="card rows">${list.map(liveRow).join('')}</div></section>` : '';
+  const plans = plannedGames();
+  const soon = plans.length ? `<section class="home-live">
+    <div class="sec-h"><span class="caps">Coming up</span></div>
+    <div class="card rows">${plans.map(planRow).join('')}</div></section>` : '';
   const quick = [...groups].sort((a, b) => groupLast(b).localeCompare(groupLast(a))).slice(0, 6);
   const chips = quick.length ? `<section class="home-quick">
     <div class="sec-h"><span class="caps">Quick start</span><span class="xs muted">Straight to who's here</span></div>
@@ -699,7 +772,9 @@ function viewHome() {
   <div class="home-top"><button class="chip ghost set-chip" data-act="who" aria-label="Settings">${GEAR}<span>${me ? esc(me) : 'Settings'}</span></button></div>
   ${HOME_HERO}
   <button class="btn home-go" data-act="start-page">${PLAY}Start a game</button>
+  <button class="linkbtn plan-link" data-act="schedule-page">${CAL}Schedule one for later</button>
   ${live}
+  ${soon}
   ${chips}
   <div class="home-cards">${daylightCard()}</div>`;
 }
@@ -709,14 +784,14 @@ function viewStart() {
   const empty = `<button class="card gcard gcard-empty" data-act="group-new"><span class="gname">Make your first group</span><span class="xs muted">A group remembers your crew, so starting a game is just ticking who's here.</span></button>`;
   return `
   <div class="topbar"><button class="back" data-act="back">${BACK}Back</button></div>
-  <div class="hero tight"><div class="xl b">Start a game</div></div>
+  <div class="hero tight"><div class="xl b">${screen.later ? 'Schedule a game' : 'Start a game'}</div></div>
   <section>
     <div class="sec-h center-h"><span class="caps">Your groups</span>${groups.length ? '<button class="chip add" data-act="group-new">+ New group</button>' : ''}</div>
     <div class="gcards">${groups.length ? groups.map(groupCard).join('') : empty}</div>
   </section>
   <section>
     <div class="sec-h"><span class="caps">No group</span></div>
-    <div class="card rows"><button class="row" data-act="new-game"><span class="ic">${PENCIL}</span><span class="t"><span class="b">One-off game</span><span class="xs muted">Type the names for today only</span></span><span class="chev">${CHEVRON}</span></button></div>
+    <div class="card rows"><button class="row" data-act="new-game"><span class="ic">${PENCIL}</span><span class="t"><span class="b">One-off game</span><span class="xs muted">Type the names for ${screen.later ? 'this game' : 'today'} only</span></span><span class="chev">${CHEVRON}</span></button></div>
   </section>
   <button class="linkbtn shared-link" data-act="group-paste">${LINK}Add a group someone shared with you</button>`;
 }
@@ -732,18 +807,20 @@ function viewHere() {
   const f = normName(hereFilter);
   const courtsTxt = `${draft.courts} court${draft.courts === 1 ? '' : 's'}`;
   const meta = p => {
-    if (p.isNew) return 'New today';
+    if (p.isNew) return later ? 'New' : 'New today';
     if (!p.last) return 'Hasn\'t played yet';
     const d = shortDate(p.last);
     return d === 'Today' ? 'Played today' : `Last played ${d}`;
   };
+  const later = draft.when === 'later';
   const used = Math.min(draft.courts, Math.floor(n / 4)), sits = n - used * 4;
-  const sub = n < 4 ? 'You need at least 4 to start.'
+  const sub = later ? 'Not sure who yet? Tick who you know. You can change it any time.' : n < 4 ? 'You need at least 4 to start.'
     : `${used} court${used === 1 ? '' : 's'} in use · ${sits ? `${sits} sit${sits === 1 ? 's' : ''} out each round` : 'everyone plays every round'}`;
   return `
   <div class="topbar"><button class="back" data-act="back">${BACK}Back</button><button class="back" data-group-edit="${esc(g.id)}">Edit group</button></div>
-  <div class="hero tight"><div><div class="xl b">Who's here?</div><div class="muted" style="margin-top:6px">${esc(g.name)} · ${g.players.length} player${g.players.length === 1 ? '' : 's'}</div></div></div>
+  <div class="hero tight"><div><div class="xl b">${later ? 'Who\'s coming?' : 'Who\'s here?'}</div><div class="muted" style="margin-top:6px">${esc(g.name)} · ${g.players.length} player${g.players.length === 1 ? '' : 's'}</div></div></div>
   ${nameField()}
+  ${whenField()}
   <section class="card sum">
     <div class="sum-row"><span class="sum-k">Place</span><span class="sum-v">${esc(draft.location || 'No place')}<span class="xs muted sum-sub">${courtsTxt} · win by ${draft.winBy}</span></span><button class="linkbtn" data-act="place-toggle">${placeOpen ? 'Done' : 'Change'}</button></div>
     ${placeOpen ? `<div class="place-pick">
@@ -960,20 +1037,48 @@ function nameField() {
     <div id="name-note" aria-live="polite">${nameNote()}</div>
   </section>`;
 }
-// Under the name box: whether another game today already has this name.
+// Now, or a later day with an optional time. The week ahead is one tap; any other day is in the date box.
+function whenField() {
+  const later = draft.when === 'later', t = today(), day = draftDay();
+  const chip = d => {
+    const [top, bottom] = d === t ? ['Today', ''] : dayDateText(d).split(', ');
+    return `<button data-day="${d}" class="${d === day ? 'on' : ''}" aria-pressed="${d === day}"><b>${top}</b>${bottom ? `<span>${bottom}</span>` : ''}</button>`;
+  };
+  return `<section class="when">
+    <label class="caps">When</label>
+    <div class="seg">${[['now', 'Now'], ['later', 'Later']].map(([v, l]) => `<button data-when="${v}" class="${draft.when === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+    ${later ? `<div class="days" role="group" aria-label="Day">${Array.from({ length: 8 }, (_, i) => chip(addDays(t, i))).join('')}</div>
+    <div class="when-row">
+      <div><label class="caps" for="plan-day">Or pick a date</label><div class="field"><input id="plan-day" type="date" data-draft-day value="${day}" min="${t}" max="${addDays(t, PLAN_AHEAD)}"></div></div>
+      <div><label class="caps" for="plan-time">Time (optional)</label><div class="field"><input id="plan-time" type="time" data-draft-time value="${esc(draft.time)}"></div></div>
+    </div>` : ''}
+  </section>`;
+}
+// Redraws only what depends on the name or the day, so the keyboard or date wheel being used stays open.
+function refreshDraftNotes() {
+  const note = $('#name-note'), html = nameNote();
+  if (note && note.innerHTML !== html) note.innerHTML = html;
+  const b = document.querySelector('[data-act="start"]');
+  if (b) { const st = startState(draft.names.length, b.dataset.verb || 'Add'); b.disabled = st.off; b.textContent = st.text; }
+  document.querySelectorAll('.days [data-day]').forEach(x => { const on = x.dataset.day === draftDay(); x.classList.toggle('on', on); x.setAttribute('aria-pressed', String(on)); });
+}
+// Under the name box: whether another game that day already has this name.
 function nameNote() {
-  const { clash, twin } = sameNamed(draft.name, draft.location);
+  const { clash, twin } = draftNamed();
   if (clash) {
-    const free = freeName(draft.name, draft.location);
+    const free = freeName(draft.name, draft.location, draft.planId, draftDay());
     return `<div class="hint warn">${esc(clashText(clash))} Pick a different name so nobody opens the wrong one.${free ? `<button class="chip use-name" data-use-name="${esc(free)}">Use “${esc(free)}”</button>` : ''}</div>`;
   }
-  if (twin) return `<p class="xs muted" style="margin:8px 4px 0">There's also a “${esc(gameTitle(twin))}” at ${esc(twin.location)} today. Yours will show ${esc(draft.location)} under its name.</p>`;
+  if (twin) return `<p class="xs muted" style="margin:8px 4px 0">There's also a “${esc(gameTitle(twin))}” at ${esc(twin.location)} ${onDay(twin.day)}. Yours will show ${esc(draft.location)} under its name.</p>`;
   return '<p class="xs muted" style="margin:8px 4px 0">Everyone sees this name on the home screen.</p>';
 }
-// The Start button's words and whether it can be tapped: a name first, then at least 4 players.
+// The Start button's words and whether it can be tapped: a name first, then at least 4 players
+// (1 is enough to schedule a game for later).
 function startState(n, verb) {
-  if (!cleanCourt(draft.name)) return { off: true, text: 'Name the game to start' };
-  if (sameNamed(draft.name, draft.location).clash) return { off: true, text: 'Pick a different name' };
+  const later = draft.when === 'later';
+  if (!cleanCourt(draft.name)) return { off: true, text: later ? 'Name the game first' : 'Name the game to start' };
+  if (draftNamed().clash) return { off: true, text: 'Pick a different name' };
+  if (later) return n < 1 ? { off: true, text: `${verb} at least 1 player` } : { off: false, text: draft.planId ? 'Save changes' : `Schedule for ${draftDay() === today() ? 'later today' : dayLabel(draftDay())}` };
   if (n < 4) return { off: true, text: `${verb} at least 4 players${n ? ` (${n} so far)` : ''}` };
   return { off: false, text: `Start with ${n} players` };
 }
@@ -988,6 +1093,7 @@ function viewSetup() {
   <div class="topbar"><button class="back" data-act="back">${BACK}Back</button></div>
   <div class="hero tight"><div><div class="caps">One-off game</div><div class="xl b" style="margin-top:8px">Game settings</div></div></div>
   ${nameField()}
+  ${whenField()}
   <section>
     <label class="caps">Place</label>
     ${placeSelect(draft.location, 'draft')}
@@ -1007,7 +1113,7 @@ function viewSetup() {
     <form class="field" data-form="draft-add"><input id="add-name" name="n" placeholder="${n ? 'Add another name' : 'Add a name (or paste a list)'}" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button class="btn green" type="submit">Add</button></form>
     ${addHint ? `<p class="hint warn" role="alert">${esc(dupeMsg(addHint))}</p>` : ''}
     ${n ? `<div class="card" style="margin-top:12px"><ul class="plist">${draft.names.map((p, i) => `<li><span class="num">${i + 1}</span><span class="nm">${esc(p)}</span><button class="x" data-del="${i}" aria-label="Remove ${esc(p)}">✕</button></li>`).join('')}</ul></div>`
-      : '<p class="xs muted" style="margin:8px 4px 0">Type everyone who\'s playing today. Names stay with this game only and aren\'t saved for next time.</p>'}
+      : '<p class="xs muted" style="margin:8px 4px 0">Type everyone who\'s playing. Names stay with this game only and aren\'t saved for next time.</p>'}
   </section>
   <div class="startbar"><div class="wrap">
     ${startButton(n, 'Add')}
@@ -1345,6 +1451,16 @@ function renderSheet() {
         <button class="btn plain" data-act="restart">Start over with the same players</button>
         <button class="btn plain" data-act="close">Keep playing</button>
       </div></div>`;
+  } else if (sheetState.type === 'confirm-cancel') {
+    const g = planById(sheetState.id);
+    if (!g) return closeSheet();
+    sh.innerHTML = `<div class="wrap"><div class="grab"></div>
+      <div class="lg b">Cancel ${esc(gameTitle(g))}?</div>
+      <p class="muted">It was set for ${esc(whenText(g).replace(/^To/, 'to'))}. It's removed for everyone, and nobody is told, so let your players know.</p>
+      <div class="stack">
+        <button class="btn danger" data-act="plan-cancel-yes">Cancel the game</button>
+        <button class="btn plain" data-act="close">Keep it</button>
+      </div></div>`;
   } else if (sheetState.type === 'place-new') {
     sh.innerHTML = `<div class="wrap"><div class="grab"></div>
       <div class="sheet-h"><div class="lg b">Add a place</div><button class="x" data-act="close" aria-label="Close">✕</button></div>
@@ -1518,9 +1634,10 @@ function startGame() {
   const names = draft.names;
   if (!cleanCourt(draft.name)) { const el = $('#game-name'); el?.focus(); el?.scrollIntoView({ block: 'center' }); return toast('Give the game a name first'); }
   // Another phone may have just started one with this name.
-  const { clash } = sameNamed(draft.name, draft.location);
+  const { clash } = draftNamed();
   if (clash) { render(true); $('#game-name')?.scrollIntoView({ block: 'center' }); return toast(clashText(clash)); }
-  if (names.length < 4) return;
+  const later = draft.when === 'later';
+  if (names.length < (later ? 1 : 4)) return;
   const players = {};
   names.forEach((n, i) => { players[uid() + i] = { name: n, active: true, order: i }; });
   if (starting) return;
@@ -1529,7 +1646,7 @@ function startGame() {
     starting = true; toast('Connecting…');
     Promise.race([store.ready, new Promise(r => setTimeout(r, 8000, null))]).then(uid => {
       starting = false;
-      if (uid) startGame(); else toast('No signal, so the game can\'t start yet. Try again in a moment.');
+      if (uid) startGame(); else toast('No signal, so the game can\'t be saved yet. Try again in a moment.');
     });
     return;
   }
@@ -1537,11 +1654,12 @@ function startGame() {
   const title = cleanCourt(draft.name);
   const s = { day: today(), ...(draft.location ? { location: draft.location } : {}), courts: draft.courts, name: title, players, rounds: [], createdAt: Date.now(), winBy: draft.winBy === 1 ? 1 : 2,
     ...(grp ? { group: grp.id } : {}), ...(me ? { host: me } : {}), ...(isLocal() ? {} : { owner: myUid() }) };
+  if (later) return savePlan(s);
   document.activeElement?.blur();
   starting = true;
   const btn = $('[data-act="start"]');
   if (btn) { btn.disabled = true; btn.textContent = 'Setting up the rounds…'; }
-  const id = newGameId();
+  const id = draft.planId || newGameId(); // a scheduled game keeps its id, so links to it still work
   planAway(replanJob(s, { includeCurrent: true }).params).then(plan => {
     s.rounds = freshRounds(plan);
     // The game opens right away; if there's no signal it sends on its own once there is.
@@ -1553,12 +1671,45 @@ function startGame() {
     }
     // Everyone in the game can enter scores from the start; the organizer can switch it off.
     if (!isLocal()) store.put(`access/${id}/allowAll`, true).catch(() => {});
-    draft.names = []; draft.name = ''; draft.groupId = null; addHint = null; screen = null; hereFilter = '';
+    clearDraft(); screen = null; hereFilter = '';
     openGame(id); S ||= normalize(structuredClone(s)); tab = 'live'; render(true); window.scrollTo(0, 0); toast('Game on!');
     saving.then(() => push.nudge(id), () => {});
   }).catch(e => { console.error(e); toast('Something went wrong. Try again.'); render(true); })
     .finally(() => { starting = false; });
 }
+
+// Schedule the game being set up, or save changes to one that's already scheduled.
+function savePlan(s) {
+  const id = draft.planId || newGameId();
+  s.planned = true;
+  s.day = draftDay();
+  if (TIME.test(draft.time)) s.time = draft.time;
+  // Any phone may clear a game a day after createdAt (see mayClear and database.rules.json), and phones still on an
+  // older version clear every game that isn't today's. Counting from the day it's played keeps a scheduled game safe.
+  s.createdAt = Math.max(Date.now(), Date.parse(`${s.day}T00:00:00-07:00`));
+  delete s.rounds;
+  const edited = !!draft.planId;
+  const before = games[id];
+  games[id] = s;
+  clearDraft(); hereFilter = '';
+  screen = { kind: 'plan', id }; tab = 'home';
+  render(true); window.scrollTo(0, 0);
+  return slowNote(store.put(`games/${id}`, s)).then(() => toast(edited ? 'Changes saved' : `Scheduled for ${whenText(s).replace(/^To/, 'to')}`))
+    .catch(e => { console.error(e); if (before) games[id] = before; else delete games[id]; render(true); toast(SAVE_FAILED); });
+}
+// Put a scheduled game back on the setup screen: to change it, or (when 'now') to tick who's here and start.
+function editPlan(id, when) {
+  const g = planById(id);
+  if (!g || !isOrganizer(g)) return;
+  const grp = g.group && findGroup(g.group);
+  Object.assign(draft, { planId: id, when, day: g.day, time: g.time || '', name: gameTitle(g), location: g.location || '', courts: g.courts, winBy: winByOf(g),
+    groupId: grp ? grp.id : null, names: Object.values(g.players).sort((a, b) => a.order - b.order).map(p => p.name) });
+  addHint = null; hereFilter = ''; placeOpen = false;
+  screen = grp ? { kind: 'here', gid: grp.id } : { kind: 'setup' };
+  window.scrollTo(0, 0); render(true);
+}
+function clearDraft() { Object.assign(draft, { names: [], name: '', groupId: null, planId: null, when: 'now', day: '', time: '' }); addHint = null; }
+function setWhen(when) { draft.when = when; if (when === 'later' && !(draft.day >= today())) draft.day = addDays(today(), 1); }
 
 document.addEventListener('click', e => {
   const t = e.target.closest('button, [data-score]');
@@ -1567,6 +1718,9 @@ document.addEventListener('click', e => {
   if (d.tab) { tab = d.tab; lateHint = null; screen = null; window.scrollTo(0, 0); render(true); return; }
   if (d.nudgeKeep) { try { localStorage.setItem(NUDGE_KEY, d.nudgeKeep); } catch {} return render(true); }
   if (d.useName) { draft.name = d.useName; shownHtml = null; return render(true); }
+  if (d.when) { setWhen(d.when); return render(true); }
+  if (d.day) { draft.day = d.day; return render(true); }
+  if (d.plan) { screen = { kind: 'plan', id: d.plan }; tab = 'home'; window.scrollTo(0, 0); return render(true); }
   if (d.groupStart) return openHere(d.groupStart);
   if (d.groupEdit) { screen = { kind: 'group', gid: d.groupEdit, from: screen?.kind === 'here' ? 'here' : null }; groupHint = null; window.scrollTo(0, 0); return render(true); }
   if (d.pick) {
@@ -1662,7 +1816,7 @@ document.addEventListener('click', e => {
     case 'group-new': {
       const g = cleanGroup({ id: newGroupId(), name: '', place: homePlace(), courts: 2, players: [] });
       groups.push(g); saveGroups();
-      screen = { kind: 'group', gid: g.id, isNew: true, from: screen?.kind === 'start' ? 'start' : null }; groupHint = null;
+      screen = { kind: 'group', gid: g.id, isNew: true, from: screen?.kind === 'start' ? 'start' : null, later: screen?.later }; groupHint = null;
       window.scrollTo(0, 0); render(true);
       setTimeout(() => $('#grp-name')?.focus(), 50);
       return;
@@ -1732,9 +1886,22 @@ document.addEventListener('click', e => {
       if (recap) openSheet({ type: 'recap', recap });
       return slowNote(clearGame(id)).then(() => { if (!recap) toast('Game ended. See you next time!'); }).catch(() => toast(SAVE_FAILED));
     }
+    case 'plan-edit': return editPlan(screen?.id, 'later');
+    case 'plan-start': return editPlan(screen?.id, 'now');
+    case 'plan-share': return sharePlan(planById(screen?.id));
+    case 'plan-cancel': return openSheet({ type: 'confirm-cancel', id: screen?.id });
+    case 'plan-cancel-yes': {
+      const id = sheetState?.id;
+      closeSheet(); screen = null;
+      const saving = clearGame(id);
+      delete games[id];
+      window.scrollTo(0, 0); render(true);
+      return slowNote(saving).then(() => toast('Game cancelled')).catch(() => toast(SAVE_FAILED));
+    }
+    case 'schedule-page': screen = { kind: 'start', later: true }; window.scrollTo(0, 0); return render(true);
     case 'start-page': screen = { kind: 'start' }; window.scrollTo(0, 0); return render(true);
     case 'lobby': screen = null; tab = 'home'; window.scrollTo(0, 0); return render(true);
-    case 'new-game': screen = { kind: 'setup' }; draft.groupId = null; draft.name = ''; draft.names = []; addHint = null;
+    case 'new-game': clearDraft(); setWhen(screen?.later ? 'later' : 'now'); screen = { kind: 'setup' };
       draft.location = homePlace(); draft.winBy = 2; placeOpen = false; window.scrollTo(0, 0); return render(true);
     case 'share': return shareGame();
     case 'save-score': return saveScore();
@@ -1749,15 +1916,15 @@ function openHere(gid) {
   const g = findGroup(gid);
   if (!g) return;
   openGame(null);
+  clearDraft(); setWhen(screen?.later ? 'later' : 'now');
   screen = { kind: 'here', gid };
-  draft.groupId = gid; draft.names = []; draft.courts = g.courts; hereFilter = '';
+  draft.groupId = gid; draft.courts = g.courts; hereFilter = '';
   // Only a place still on this phone's list is used; one removed in settings stays removed.
   // A group with no usual place uses the home court.
   const pi = g.place ? courtIndex(g.place) : -1;
   draft.location = pi === -1 ? homePlace() : courts[pi];
   draft.winBy = g.winBy === 1 ? 1 : 2;
   placeOpen = false;
-  draft.name = '';
   window.scrollTo(0, 0);
   render(true);
 }
@@ -1775,9 +1942,12 @@ function goBack() {
     if (screen.from === 'here' && findGroup(screen.gid)) { screen = { kind: 'here', gid: screen.gid }; return render(true); }
   }
   // Who's here, a one-off game and a new group all start from the Start a game page, so Back returns there.
+  // Changing a scheduled game goes back to that game.
   const toStart = screen?.kind === 'here' || screen?.kind === 'setup' || (screen?.kind === 'group' && screen.from === 'start');
-  if (screen?.kind === 'here' || screen?.kind === 'setup') { draft.names = []; draft.groupId = null; draft.name = ''; addHint = null; }
-  screen = toStart ? { kind: 'start' } : null; tab = 'home'; groupHint = null;
+  const setup = screen?.kind === 'here' || screen?.kind === 'setup';
+  const plan = setup && draft.planId, later = setup ? draft.when === 'later' : screen?.later;
+  if (setup) clearDraft();
+  screen = plan ? { kind: 'plan', id: plan } : toStart ? { kind: 'start', later } : null; tab = 'home'; groupHint = null;
   window.scrollTo(0, 0);
   render(true);
 }
@@ -1921,11 +2091,7 @@ document.addEventListener('input', e => {
     draft.name = e.target.value;
     // Update the Start button and the "required" glow as the name is typed, without redrawing the page.
     e.target.closest('.name-field')?.classList.toggle('need', !cleanCourt(draft.name));
-    const note = $('#name-note'), html = nameNote();
-    if (note && note.innerHTML !== html) note.innerHTML = html;
-    const b = document.querySelector('[data-act="start"]');
-    if (b) { const st = startState(draft.names.length, b.dataset.verb || 'Add'); b.disabled = st.off; b.textContent = st.text; }
-    return;
+    return refreshDraftNotes();
   }
   if (ds.groupName !== undefined) {
     const g = findGroup(screen?.gid);
@@ -1952,6 +2118,15 @@ document.addEventListener('input', e => {
 
 // Renaming a court: save when the field loses focus or Enter is pressed.
 document.addEventListener('change', e => {
+  const ds = e.target.dataset || {};
+  if (ds.draftTime !== undefined) { draft.time = TIME.test(e.target.value) ? e.target.value : ''; return; }
+  if (ds.draftDay !== undefined) {
+    // iPhones report every turn of the date wheel, so nothing is redrawn here. Days out of range are pulled back in.
+    const v = e.target.value, t = today(), max = addDays(t, PLAN_AHEAD);
+    if (DAY.test(v)) draft.day = v < t ? t : v > max ? max : v;
+    if (v !== draftDay()) e.target.value = draftDay();
+    return refreshDraftNotes();
+  }
   const kind = e.target.dataset?.placePick;
   if (kind) {
     const v = e.target.value;
@@ -2078,7 +2253,7 @@ function checkDay() {
   if (S && S.day !== today()) {
     const id = gameId, old = S;
     openGame(null);
-    if (mayClear(old)) store.transact(`games/${id}`, cur => (cur && cur.day !== today() ? null : undefined)).catch(() => {});
+    if (mayClear(old)) store.transact(`games/${id}`, cur => (cur && isOver(cur) ? null : undefined)).catch(() => {});
     render();
   }
   cleanupOldGames();
@@ -2086,7 +2261,7 @@ function checkDay() {
 // Yesterday's games get cleared by whichever phone notices first.
 function cleanupOldGames() {
   for (const [id, g] of Object.entries(games)) {
-    if (g && g.day && g.day !== today() && mayClear(g)) store.transact(`games/${id}`, cur => (cur && cur.day !== today() ? null : undefined)).catch(() => {});
+    if (g && g.day && isOver(g) && mayClear(g)) store.transact(`games/${id}`, cur => (cur && isOver(cur) ? null : undefined)).catch(() => {});
   }
 }
 
@@ -2114,10 +2289,17 @@ function openGame(id) {
   unwatchGame = store.watch(`games/${watching}`, raw => {
     if (watching !== gameId) return;
     const s = normalize(raw ? structuredClone(raw) : null);
+    // A link to a game that's still to come: show its page instead of the courts.
+    if (isPlan(s)) {
+      games[watching] = raw;
+      openGame(null);
+      tab = 'home'; screen = { kind: 'plan', id: watching };
+      return render(true);
+    }
     const had = S;
     S = s && s.day === today() ? s : null;
     if (!S) {
-      if (s && mayClear(s)) store.transact(`games/${watching}`, cur => (cur && cur.day !== today() ? null : undefined)).catch(() => {});
+      if (s && mayClear(s)) store.transact(`games/${watching}`, cur => (cur && isOver(cur) ? null : undefined)).catch(() => {});
       const recap = recapOf(had);
       dropPending(watching);
       openGame(null);
@@ -2143,11 +2325,20 @@ function openGame(id) {
 }
 // Go back to what the database has, after a save was turned down.
 function reloadGame() { if (!lastRaw) return; S = withPending(normalize(structuredClone(lastRaw)), gameId); render(true); }
-async function shareGame() {
+function shareGame() {
   const url = new URL(location.href);
   url.search = ''; url.hash = '';
   url.searchParams.set('game', gameId);
-  const text = S ? `Dink&Duck: ${gameTitle(S)}${S.location && S.name && !sameName(S.name, S.location) ? ` at ${S.location}` : ''}` : 'Dink&Duck game';
+  return shareLink(url, S ? `Dink&Duck: ${gameTitle(S)}${S.location && S.name && !sameName(S.name, S.location) ? ` at ${S.location}` : ''}` : 'Dink&Duck game');
+}
+function sharePlan(g) {
+  if (!g) return;
+  const url = new URL(location.href);
+  url.search = ''; url.hash = '';
+  url.searchParams.set('game', g.id);
+  return shareLink(url, `Dink&Duck: ${gameTitle(g)}${gamePlace(g) ? ` at ${g.location}` : ''}, ${dayDateText(g.day)}${g.time ? ` at ${timeLabel(g.time)}` : ''}`);
+}
+async function shareLink(url, text) {
   try {
     if (navigator.share) { await navigator.share({ title: 'Dink&Duck', text, url: url.href }); return; }
   } catch (e) { if (e.name === 'AbortError') return; }
@@ -2183,7 +2374,11 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
     clearTimeout(offTimer);
     if (on) { if (offline) { offline = false; render(); } } else offTimer = setTimeout(() => { offline = true; render(); }, 4000); });
   store.onAuth(() => { watchAccess(); claimTried = null; claimSelf(); render(); });
-  store.watch('games', v => { games = v || {}; cleanupOldGames(); if (!S || tab === 'live' || tab === 'home') render(); });
+  store.watch('games', v => { games = v || {}; cleanupOldGames();
+    // The scheduled game on this screen has just been started: go to its courts.
+    const on = screen?.kind === 'plan' && games[screen.id];
+    if (on && !on.planned && on.day === today()) { const id = screen.id; screen = null; if (sheetState) closeSheet(); openGame(id); tab = 'live'; window.scrollTo(0, 0); }
+    if (!S || tab === 'live' || tab === 'home') render(); });
   openGame(groupFromUrl ? null : start);
   if (gameId) tab = 'live';
   booted = true;
