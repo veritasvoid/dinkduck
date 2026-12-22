@@ -1,6 +1,6 @@
 import { planRounds } from './scheduler.js?v=13';
 import { createStore, savedUid } from './store.js?v=15';
-import * as push from './push.js?v=14';
+import * as push from './push.js?v=15';
 import './motion.js?v=2';
 
 // ---------- Constants ----------
@@ -298,7 +298,7 @@ const clashText = g => `There's already a “${gameTitle(g)}” game ${gamePlace
 // Player names live in the game, and in the organizer's groups on their own phone.
 let addHint = null;       // setup screen: { name } when the typed name is already on the list
 let lateHint = null;      // Players tab: the same for a late arrival
-let alertStatus = 'off';  // this phone's push alert state, see push.status()
+let alertStatus = 'wait'; // this phone's push alert state, see push.status(); 'wait' until that's known
 let alertBusy = false;
 
 // ---------- Theme ----------
@@ -774,7 +774,7 @@ function viewHome() {
     <div class="quick-chips">${quick.map(g => `<button class="chip quick" data-group-start="${esc(g.id)}">${PLAY}<span>${esc(g.name)}</span></button>`).join('')}</div>
   </section>` : '';
   return `
-  <div class="home-top"><button class="chip ghost set-chip" data-act="who" aria-label="Settings">${GEAR}<span>${me ? esc(me) : 'Settings'}</span></button></div>
+  <div class="home-top">${bellButton()}<button class="chip ghost set-chip" data-act="who" aria-label="Settings">${GEAR}<span>${me ? esc(me) : 'Settings'}</span></button></div>
   ${HOME_HERO}
   <button class="btn home-go" data-act="start-page">${PLAY}Start a game</button>
   <button class="linkbtn plan-link" data-act="schedule-page">${CAL}Schedule one for later</button>
@@ -1529,6 +1529,10 @@ function renderSheet() {
       <div class="sheet-h"><div class="lg b">Add a place</div><button class="x" data-act="close" aria-label="Close">✕</button></div>
       <p class="muted">It's saved to your places on this phone, so next time it's in the list.</p>
       <form class="field" data-form="place-new"><input id="place-new-name" name="c" maxlength="${COURT_MAX}" placeholder="Like “Riverside Park”" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button class="btn green" type="submit">Add</button></form></div>`;
+  } else if (sheetState.type === 'alerts') {
+    sh.innerHTML = `<div class="wrap"><div class="grab"></div>
+      <div class="sheet-h"><div class="lg b">${alertStatus === 'on' ? 'Alerts are on' : 'Round alerts'}</div><button class="x" data-act="close" aria-label="Close">✕</button></div>
+      <div class="set" id="alerts">${alertsBlock()}</div></div>`;
   } else if (sheetState.type === 'me') {
     const editing = !me || sheetState.editName;
     sh.innerHTML = `<div class="wrap"><div class="grab"></div>
@@ -1539,7 +1543,6 @@ function renderSheet() {
         <div class="chips me-hits" id="me-hits" hidden></div>`
     : `<div class="me-row"><span class="b">${esc(me)}</span><button class="linkbtn" data-act="change-name">Change</button></div>`}
       </section>
-      ${push.enabled() ? `<section class="set" id="alerts">${alertsBlock()}</section>` : ''}
       <section class="set" id="places">${placesBlock()}</section>
       <section class="set">
         <div class="set-h"><span class="b">Text size</span><span class="xs muted">Only on this phone</span></div>
@@ -1591,67 +1594,63 @@ function renderPlaces() { const el = sheetState?.type === 'me' && $('#places'); 
 // ---------- Alerts ----------
 const BELL = '<path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>';
 const BELL_OFF = BELL + '<path d="M3 3l18 18"/>';
-function bellHtml() {
-  const muted = alertStatus === 'muted', on = alertStatus === 'on';
-  return `<svg viewBox="0 0 24 24" fill="${on ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${muted ? BELL_OFF : BELL}</svg>`;
-}
+const bellClass = () => 'bell ' + alertStatus;
+const bellLabel = () => (alertStatus === 'on' ? 'Round alerts are on. Tap to turn off' : 'Round alerts are off. Tap to turn on');
+const bellHtml = () => `<svg viewBox="0 0 24 24" fill="${alertStatus === 'on' ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${alertStatus === 'on' ? BELL : BELL_OFF}</svg>`;
+// The bell sits beside the settings button: in the header, and on the home screen, which has its own.
+const bellButton = () => `<button class="${bellClass()}" data-act="bell" aria-label="${bellLabel()}">${bellHtml()}</button>`;
 function renderBell() {
-  const b = $('#bell');
-  if (!b) return;
-  b.innerHTML = bellHtml();
-  b.className = 'bell ' + alertStatus;
-  b.setAttribute('aria-label', alertStatus === 'on' ? 'Alerts on. Tap to mute' : alertStatus === 'muted' ? 'Alerts muted. Tap to unmute' : 'Turn on round alerts');
-  b.setAttribute('aria-pressed', String(alertStatus === 'muted'));
+  document.querySelectorAll('.bell').forEach(b => { b.innerHTML = bellHtml(); b.className = bellClass(); b.setAttribute('aria-label', bellLabel()); });
 }
 async function refreshAlerts() {
-  // Alerts switched off for everyone (config.js): no bell and no alerts in settings.
+  // Alerts switched off for everyone (config.js): no bell.
   if (!push.enabled()) alertStatus = 'unsupported';
   else try { alertStatus = await push.status(); } catch { alertStatus = 'unsupported'; }
   renderBell();
-  if (sheetState?.type === 'me') { const el = $('#alerts'); if (el) el.innerHTML = alertsBlock(); }
+  if (sheetState?.type === 'alerts') { const el = $('#alerts'); if (el) el.innerHTML = alertsBlock(); }
 }
 async function runAlert(fn) {
   if (alertBusy) return;
   alertBusy = true;
-  if (sheetState?.type === 'me') $('#alerts')?.classList.add('busy');
+  $('#alerts')?.classList.add('busy');
   try { await fn(); } catch (e) { console.error(e); toast('Something went wrong with alerts'); }
   alertBusy = false;
   $('#alerts')?.classList.remove('busy');
   await refreshAlerts();
 }
+// First time on this phone: ask for permission and sign up.
 function enableAlerts() {
-  if (!me) { toast('Pick your name first, so alerts know who you are'); return; }
+  if (!me) { openSheet({ type: 'me' }); toast('Pick your name first, so alerts know who you are'); return; }
   return runAlert(async () => {
-    try { await push.enable(store, me, gameId); toast(`Alerts on for ${me}`); }
-    catch (e) { toast(e.message === 'blocked' ? 'Alerts are blocked in your settings' : e.message === 'dismissed' ? 'Alerts not turned on' : 'Could not turn on alerts'); }
+    try { await push.enable(store, me, gameId); await refreshAlerts(); openSheet({ type: 'alerts' }); }
+    catch (e) {
+      if (e.message === 'blocked') { await refreshAlerts(); openSheet({ type: 'alerts' }); }
+      else toast(e.message === 'dismissed' ? 'Alerts not turned on' : 'Could not turn on alerts');
+    }
   });
 }
+// One tap turns alerts on or off. It shows straight away, and the save follows (or waits for signal).
 function bellTap() {
+  if (alertBusy) return;
   if (alertStatus === 'on' || alertStatus === 'muted') {
-    return runAlert(async () => {
-      const mute = alertStatus === 'on';
-      await push.setMuted(store, mute);
-      toast(mute ? 'Alerts muted on this phone' : 'Alerts back on');
-    });
+    const off = alertStatus === 'on';
+    alertStatus = off ? 'muted' : 'on';
+    renderBell();
+    toast(off ? 'Alerts off' : 'Alerts on');
+    push.setMuted(store, off).catch(e => { console.error(e); toast('Could not save that. Try the bell again.'); });
+    return;
   }
-  openSheet({ type: 'me' });
-  setTimeout(() => $('#alerts')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 280);
+  if (alertStatus === 'off') return enableAlerts();
+  openSheet({ type: 'alerts' }); // blocked, or an iPhone that needs the home screen app first
 }
+// What the bell opens when a tap alone can't do it, and once after signing up.
 function alertsBlock() {
   const st = alertStatus;
-  const head = `<div class="set-h"><span class="b">Round alerts</span>${st === 'on' ? '<span class="pill green">On</span>' : st === 'muted' ? '<span class="pill red">Muted</span>' : ''}</div>`;
-  const pitch = '<p class="xs muted" style="margin:0 0 12px">Get a buzz when a round starts: which court, your partner and who you\'re up against, or that you\'re sitting.</p>';
-  if (st === 'install') return head + pitch + `<div class="note">On iPhone, alerts work from the home screen app. Tap <b>Share</b>, then <b>Add to Home Screen</b>, open Dink&amp;Duck from there and come back here. Needs iOS 16.4 or later.</div>`;
-  if (st === 'unsupported') return head + `<div class="note">This browser can't show alerts. On iPhone, add Dink&amp;Duck to your home screen (iOS 16.4+). On Android, use Chrome.</div>`;
-  if (st === 'blocked') return head + `<div class="note red">Alerts are blocked for Dink&amp;Duck. Turn them on in your phone's Settings › Notifications, then come back.</div>`;
-  if (st === 'off') return head + pitch + `<button class="btn green" data-act="alerts-on">${me ? `Turn on alerts for ${esc(me)}` : 'Pick your name above first'}</button>`;
-  const muted = st === 'muted';
-  return head + `<p class="xs muted" style="margin:0 0 12px">${muted ? 'Muted on this phone until you turn them back on. The bell up top does the same.' : `You'll get a buzz when ${me ? esc(me) + ' is' : "you're"} up or sitting. Tap the bell up top to mute.`}</p>
-    <div class="stack">
-      <button class="btn ${muted ? 'green' : 'plain'}" data-act="alerts-mute">${muted ? 'Unmute alerts' : 'Mute alerts'}</button>
-      ${push.workerReady() ? '<button class="btn plain" data-act="alerts-test">Send me a test alert</button><p class="xs muted" style="margin:0 4px">It arrives about 10 seconds later, so lock your phone first to hear it the way you will on court.</p>' : '<p class="xs muted" style="margin:0 4px">Alerts start once the organizer finishes the push setup.</p>'}
-      <button class="btn soft" data-act="alerts-off">Turn off alerts on this phone</button>
-    </div>`;
+  if (st === 'install') return `<div class="note">Get a buzz when your round starts. On iPhone, alerts work from the home screen app: tap <b>Share</b>, then <b>Add to Home Screen</b>, open Dink&amp;Duck from there and tap the bell. Needs iOS 16.4 or later.</div>`;
+  if (st === 'blocked') return `<div class="note red">Alerts are blocked for Dink&amp;Duck. Turn them on in your phone's Settings › Notifications, then come back.</div>`;
+  if (st !== 'on') return `<div class="note">Alerts are off on this phone. Tap the bell to turn them on.</div>`;
+  return `<p class="muted" style="margin:0 4px 16px">You'll get a buzz when a round starts: which court, your partner and who you're up against, or that you're sitting. Tap the bell any time to turn alerts off or on.</p>
+    ${push.workerReady() ? '<button class="btn plain" data-act="alerts-test">Send me a test alert</button><p class="xs muted" style="margin:12px 4px 0">It arrives about 10 seconds later, so lock your phone first to hear it the way you will on court.</p>' : ''}`;
 }
 
 // ---------- Actions ----------
@@ -1853,7 +1852,6 @@ document.addEventListener('click', e => {
   }
   if (d.textSize) { setTextSize(d.textSize); renderSheet(); return; }
   if (d.theme) { setTheme(d.theme); renderSheet(); return; }
-  if (t.id === 'bell') return bellTap();
   if (d.open) { openGame(d.open); tab = 'live'; window.scrollTo(0, 0); return render(true); }
   if (d.score) {
     const [ri, gi] = d.score.split(':').map(Number);
@@ -1928,9 +1926,7 @@ document.addEventListener('click', e => {
       return;
     }
     case 'none-in': draft.names = []; addHint = null; return render(true);
-    case 'alerts-on': return enableAlerts();
-    case 'alerts-off': return runAlert(async () => { await push.disable(store); toast('Alerts turned off on this phone'); });
-    case 'alerts-mute': return runAlert(async () => { await push.setMuted(store, alertStatus !== 'muted'); toast(alertStatus === 'muted' ? 'Alerts back on' : 'Alerts muted on this phone'); });
+    case 'bell': return bellTap();
     case 'alerts-test': return runAlert(async () => {
       const r = await push.sendTest(10);
       toast(!r.ok ? 'Could not send a test alert' : r.delayed ? 'Lock your phone now. Test alert in about 10 seconds' : 'Test alert sent');
