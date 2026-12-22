@@ -86,8 +86,9 @@ body {
 button, input { font: inherit; color: inherit; }
 input { font-size: max(16px, calc(16px * var(--ts))); }
 button { cursor: pointer; border: 0; background: none; padding: 0; }
-/* Quick taps on + and - shouldn't zoom the page */
-button, input, select, label { touch-action: manipulation; }
+/* Quick taps, like + and - on a score, shouldn't zoom the page. On everything, not just buttons: a tap that lands
+   a hair beside one counts too. Pinching still zooms. */
+* { touch-action: manipulation; }
 button:focus-visible, input:focus-visible { outline: 2px solid var(--acc); outline-offset: 3px; }
 .wrap { max-width: 480px; margin: 0 auto; padding: 0 20px; }
 
@@ -689,19 +690,25 @@ body.nogame nav.tabs { display: none; }
 .recap li .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recap li .muted { font-weight: 600; }
 
-/* Scheduling a game: the day (drops down a small calendar), then hour, minutes and AM/PM */
+/* Scheduling a game: the day drops down a small calendar, the time drops down a wheel */
 .when-l { display: block; margin: 0 4px 10px; }
 .when-row { display: flex; flex-wrap: wrap; gap: 10px; }
-.when-row button, .when-row select { min-height: 52px; border: 0; border-radius: 26px; background-color: var(--paper); box-shadow: var(--press); color: var(--ink); font: inherit; font-size: max(16px, calc(16px * var(--ts))); font-weight: 700; }
-.when-day { flex: 1 1 auto; display: flex; align-items: center; gap: 8px; padding: 0 14px; white-space: nowrap; }
-.when-day svg { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--acc); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-.when-time { flex: 1 0 auto; display: flex; gap: 6px; }
-.when-time select { flex: 1 0 auto; -webkit-appearance: none; appearance: none; padding: 0 10px; text-align: center; text-align-last: center; outline: none; }
-.when-row .when-time button { padding: 0 12px; box-shadow: var(--raise-sm); }
-.when-row .when-time button:active { box-shadow: var(--press-sm); }
-.when-row .need, .when-time select:focus { box-shadow: var(--press), 0 0 0 2px var(--acc); }
-.cal-drop { margin-top: 12px; padding: 10px 12px 12px; scroll-margin-bottom: calc(var(--bar-h, 0px) + 12px); }
-.cal-now { display: flex; justify-content: center; margin: 8px auto 0; }
+.when-row button { flex: 1 1 auto; display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 0 14px; border-radius: 26px; box-shadow: var(--press); font-weight: 700; white-space: nowrap; }
+.when-row svg { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--acc); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.when-row .need, .when-row [aria-expanded="true"] { box-shadow: var(--press), 0 0 0 2px var(--acc); }
+.drop { margin-top: 12px; padding: 10px 12px 12px; scroll-margin-bottom: calc(var(--bar-h, 0px) + 12px); }
+.drop-end { display: flex; justify-content: center; margin: 8px auto 0; }
+.wheels { position: relative; display: grid; grid-template-columns: repeat(3, 72px); justify-content: center; gap: 8px; }
+.wheels::before { content: ''; position: absolute; left: 0; right: 0; top: 80px; height: 40px; border-radius: 20px; box-shadow: var(--press-sm); }
+.wheel {
+  position: relative; height: 200px; padding: 80px 0; overflow-y: scroll; overscroll-behavior: contain; scroll-snap-type: y mandatory;
+  scrollbar-width: none; outline: none; -webkit-user-select: none; user-select: none; cursor: pointer;
+  -webkit-mask-image: linear-gradient(transparent, #000 40%, #000 60%, transparent); mask-image: linear-gradient(transparent, #000 40%, #000 60%, transparent);
+}
+.wheel::-webkit-scrollbar { display: none; }
+.wheel div { height: 40px; display: grid; place-items: center; scroll-snap-align: center; font-size: calc(20px * var(--ts)); font-weight: 600; color: var(--muted); }
+.wheel div.on { color: var(--ink); font-weight: 800; }
+.wheel:focus-visible div.on { color: var(--red); }
 .cal-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; font-size: calc(16px * var(--ts)); }
 .cal-nav { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; box-shadow: var(--raise-sm); }
 .cal-nav:active { box-shadow: var(--press-sm); }

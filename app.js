@@ -566,10 +566,13 @@ for (const ev of ['pointerup', 'pointercancel']) document.addEventListener(ev, p
 document.addEventListener('visibilitychange', pressOver);
 // iPhones only show a button's pressed look when the page listens for touches.
 document.body.addEventListener('touchstart', () => {}, { passive: true });
+// Two quick taps are two taps, never a zoom. styles.css turns that zoom off (touch-action); this covers iPhones that
+// zoom anyway. Pinching to zoom still works.
+document.addEventListener('dblclick', e => { if (!e.target.closest('input, select')) e.preventDefault(); }, { passive: false });
 
 let shownChip = null;
 function render(force = false) {
-  if (!force && (pressing || typing())) { pendingRender = true; return; }
+  if (!force && (pressing || typing() || spinning.size)) { pendingRender = true; return; }
   pendingRender = false;
   if (!gameId) tab = 'home';
   document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
@@ -594,6 +597,7 @@ function render(force = false) {
     const kept = same ? FREE_TEXT.map(id => [id, document.getElementById(id)?.value]).filter(([, t]) => t) : [];
     v.classList.toggle('still', same);
     v.innerHTML = html;
+    placeWheels();
     for (const [id, text] of kept) { const el = document.getElementById(id); if (el) el.value = text; }
   }
   shownView = view; shownHtml = html;
@@ -642,6 +646,7 @@ const CHEVRON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7
 const PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg>';
 const PENCIL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>';
 const CAL = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8 3v4M16 3v4"/></svg>';
+const CLOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>';
 const BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
 const LINK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>';
 const GEAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
@@ -1037,27 +1042,67 @@ function nameField() {
     <div id="name-note" aria-live="polite">${nameNote()}</div>
   </section>`;
 }
-// When the game is: the day drops down a small calendar, and beside it are the hour, the minutes and AM/PM.
+// When the game is: the day drops down a small calendar, the time drops down a wheel. One is open at a time.
 let calMonth = ''; // the month showing in the calendar, '' while it's closed
+let timeOpen = false;
+const closeDrops = () => { calMonth = ''; timeOpen = false; };
 const draftTime = () => (draft.hour ? `${String((draft.hour % 12) + (draft.pm ? 12 : 0)).padStart(2, '0')}:${draft.min || '00'}` : '');
 function whenField() {
   const later = draft.when === 'later', day = later && draft.day ? draftDay() : '';
-  const opts = (list, cur, empty) => `${cur ? '' : `<option value="" selected>${empty}</option>`}${list.map(x => `<option value="${x}"${String(x) === String(cur) ? ' selected' : ''}>${x}</option>`).join('')}`;
-  const mins = Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, '0'));
-  if (draft.min && !mins.includes(draft.min)) mins.push(draft.min);
   return `<section class="when">
     <span class="caps when-l">When</span>
     <div class="when-row">
       <button class="when-day ${later && !day ? 'need' : ''}" data-act="cal" aria-expanded="${!!calMonth}">${CAL}<span>${!later ? 'Now' : day ? dayLabel(day) : 'Pick a day'}</span></button>
-      ${later ? `<div class="when-time">
-        <select data-draft-hour class="${draft.hour ? '' : 'need'}" aria-label="Hour">${opts([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], draft.hour, 'Hour')}</select>
-        <select data-draft-min aria-label="Minutes">${opts(mins, draft.min || (draft.hour ? '00' : ''), 'Min')}</select>
-        <button data-act="ampm" aria-label="${draft.pm ? 'PM. Tap for AM' : 'AM. Tap for PM'}">${draft.pm ? 'PM' : 'AM'}</button>
-      </div>` : ''}
+      ${later ? `<button class="when-time ${draft.hour ? '' : 'need'}" data-act="time" aria-expanded="${timeOpen}">${CLOCK}<span id="when-time">${draft.hour ? timeLabel(draftTime()) : 'Pick a time'}</span></button>` : ''}
     </div>
-    ${calMonth ? `<div class="card cal-drop">${calendar(calMonth)}${later && !draft.planId ? '<button class="linkbtn cal-now" data-act="when-now">Play now instead</button>' : ''}</div>` : ''}
+    ${calMonth ? `<div class="card drop">${calendar(calMonth)}${later && !draft.planId ? '<button class="linkbtn drop-end" data-act="when-now">Play now instead</button>' : ''}</div>` : ''}
+    ${timeOpen ? `<div class="card drop"><div class="wheels">${Object.entries(WHEELS).map(([k, w]) => `<div class="wheel" data-wheel="${k}" role="spinbutton" tabindex="0" aria-label="${w.label}">${Array(w.laps).fill(w.items.map(x => `<div>${x}</div>`).join('')).join('')}</div>`).join('')}</div><button class="linkbtn drop-end" data-act="time">Done</button></div>` : ''}
   </section>`;
 }
+// The time wheel: three columns that scroll and settle on a value. Hours and minutes repeat enough times to feel
+// endless, and slip back to the middle lap once they come to rest.
+const ROW = 40; // px, matches .wheel div in styles.css
+const WHEELS = {
+  hour: { label: 'Hour', laps: 41, items: [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], at: () => draft.hour % 12, set: i => { draft.hour = i || 12; } },
+  min: { label: 'Minutes', laps: 41, items: Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, '0')), at: () => Math.floor((+draft.min || 0) / 5), set: i => { draft.min = String(i * 5).padStart(2, '0'); } },
+  ampm: { label: 'AM or PM', laps: 1, items: ['AM', 'PM'], at: () => +draft.pm, set: i => { draft.pm = i === 1; } },
+};
+const spinning = new Map(); // wheels on the move -> the timer that notices they've stopped
+function markWheel(el, row, w) {
+  el.querySelector('.on')?.classList.remove('on');
+  el.children[row]?.classList.add('on');
+  el.setAttribute('aria-valuetext', w.items[row % w.items.length]);
+}
+// Put each wheel on the time that's set, in the middle lap.
+function placeWheels() {
+  for (const t of spinning.values()) clearTimeout(t);
+  spinning.clear();
+  document.querySelectorAll('.wheel').forEach(el => {
+    const w = WHEELS[el.dataset.wheel], row = Math.floor(w.laps / 2) * w.items.length + w.at();
+    el.scrollTop = row * ROW;
+    markWheel(el, row, w);
+  });
+}
+document.addEventListener('scroll', e => {
+  const el = e.target, w = WHEELS[el.dataset?.wheel];
+  if (!w) return;
+  const n = w.items.length, row = Math.max(0, Math.min(n * w.laps - 1, Math.round(el.scrollTop / ROW)));
+  if (!el.children[row]?.classList.contains('on')) {
+    markWheel(el, row, w);
+    w.set(row % n);
+    // Only the time on the button changes, so the wheel keeps turning.
+    const out = $('#when-time');
+    if (out) out.textContent = timeLabel(draftTime());
+  }
+  clearTimeout(spinning.get(el));
+  spinning.set(el, setTimeout(() => {
+    spinning.delete(el);
+    const mid = Math.floor(w.laps / 2) * n + (row % n);
+    if (el.isConnected && !pressing && row !== mid) { el.scrollTop = mid * ROW; markWheel(el, mid, w); }
+    if (pendingRender) render();
+  }, 200));
+}, { capture: true, passive: true });
+const spinTo = (el, row) => el.scrollTo({ top: row * ROW, behavior: 'smooth' });
 // A month to pick a day from, Sunday first. Days that have passed or are too far ahead can't be tapped.
 function calendar(month) {
   const t = today(), max = addDays(t, PLAN_AHEAD), first = `${month}-01`;
@@ -1723,24 +1768,27 @@ function editPlan(id, when) {
   const grp = g.group && findGroup(g.group);
   Object.assign(draft, { planId: id, when, day: g.day, hour: g.time ? +g.time.slice(0, 2) % 12 || 12 : 0, min: g.time ? g.time.slice(3) : '', pm: !g.time || g.time >= '12', name: gameTitle(g), location: g.location || '', courts: g.courts, winBy: winByOf(g),
     groupId: grp ? grp.id : null, names: Object.values(g.players).sort((a, b) => a.order - b.order).map(p => p.name) });
-  addHint = null; hereFilter = ''; placeOpen = false; calMonth = '';
+  addHint = null; hereFilter = ''; placeOpen = false; closeDrops();
   screen = grp ? { kind: 'here', gid: grp.id } : { kind: 'setup' };
   window.scrollTo(0, 0); render(true);
 }
-function clearDraft() { Object.assign(draft, { names: [], name: '', groupId: null, planId: null, when: 'now', day: '', hour: 0, min: '', pm: true }); addHint = null; calMonth = ''; }
+function clearDraft() { Object.assign(draft, { names: [], name: '', groupId: null, planId: null, when: 'now', day: '', hour: 0, min: '', pm: true }); addHint = null; closeDrops(); }
 
 document.addEventListener('click', e => {
   const t = e.target.closest('button, [data-score]');
-  // A tap anywhere else closes the calendar.
-  const calOut = calMonth && !e.target.closest('.when');
-  if (calOut) calMonth = '';
-  if (!t) { if (e.target.id === 'scrim') closeSheet(); else if (calOut && !typing()) render(true); return; }
+  // Tapping a value on the time wheel turns to it.
+  const wheel = e.target.closest('.wheel');
+  if (wheel) { const row = [...wheel.children].indexOf(e.target); if (row !== -1) spinTo(wheel, row); return; }
+  // A tap anywhere else closes the calendar or the wheel.
+  const dropOut = (calMonth || timeOpen) && !e.target.closest('.when');
+  if (dropOut) closeDrops();
+  if (!t) { if (e.target.id === 'scrim') closeSheet(); else if (dropOut && !typing()) render(true); return; }
   const d = t.dataset;
   if (d.tab) { tab = d.tab; lateHint = null; screen = null; window.scrollTo(0, 0); render(true); return; }
   if (d.nudgeKeep) { try { localStorage.setItem(NUDGE_KEY, d.nudgeKeep); } catch {} return render(true); }
   if (d.useName) { draft.name = d.useName; shownHtml = null; return render(true); }
   if (d.month) { calMonth = d.month; return render(true); }
-  if (d.day) { draft.when = 'later'; draft.day = d.day; calMonth = ''; return render(true); }
+  if (d.day) { draft.when = 'later'; draft.day = d.day; closeDrops(); return render(true); }
   if (d.plan) { screen = { kind: 'plan', id: d.plan }; tab = 'home'; window.scrollTo(0, 0); return render(true); }
   if (d.groupStart) return openHere(d.groupStart);
   if (d.groupEdit) { screen = { kind: 'group', gid: d.groupEdit, from: screen?.kind === 'here' ? 'here' : null }; groupHint = null; window.scrollTo(0, 0); return render(true); }
@@ -1907,12 +1955,15 @@ document.addEventListener('click', e => {
       if (recap) openSheet({ type: 'recap', recap });
       return slowNote(clearGame(id)).then(() => { if (!recap) toast('Game ended. See you next time!'); }).catch(() => toast(SAVE_FAILED));
     }
-    case 'cal':
-      calMonth = calMonth ? '' : (draft.when === 'later' && draft.day ? draftDay() : today()).slice(0, 7);
+    case 'cal': case 'time': {
+      const open = d.act === 'cal' ? !calMonth : !timeOpen;
+      closeDrops();
+      if (open && d.act === 'cal') calMonth = (draft.when === 'later' && draft.day ? draftDay() : today()).slice(0, 7);
+      if (open && d.act === 'time') { timeOpen = true; if (!draft.hour) Object.assign(draft, { hour: 6, min: '00', pm: true }); } // the wheel starts at 6:00 PM
       render(true);
-      return $('.cal-drop')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    case 'when-now': Object.assign(draft, { when: 'now', day: '', hour: 0, min: '' }); calMonth = ''; return render(true);
-    case 'ampm': draft.pm = !draft.pm; return render(true);
+      return $('.drop')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+    case 'when-now': Object.assign(draft, { when: 'now', day: '', hour: 0, min: '' }); closeDrops(); return render(true);
     case 'plan-edit': return editPlan(screen?.id, 'later');
     case 'plan-start': return editPlan(screen?.id, 'now');
     case 'plan-share': return sharePlan(planById(screen?.id));
@@ -2146,8 +2197,6 @@ document.addEventListener('input', e => {
 // Renaming a court: save when the field loses focus or Enter is pressed.
 document.addEventListener('change', e => {
   const ds = e.target.dataset || {};
-  if (ds.draftHour !== undefined) { draft.hour = +e.target.value; return render(true); }
-  if (ds.draftMin !== undefined) { draft.min = e.target.value; return render(true); }
   const kind = e.target.dataset?.placePick;
   if (kind) {
     const v = e.target.value;
@@ -2173,6 +2222,7 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && sheetState) return closeSheet();
+  if (e.target.dataset?.wheel && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); return spinTo(e.target, Math.round(e.target.scrollTop / ROW) + (e.key === 'ArrowDown' ? 1 : -1)); }
   const ds = e.target.dataset || {};
   if (e.key === 'Enter' && (ds.courtRename != null || ds.gameRename !== undefined || ds.draftName !== undefined || ds.groupName !== undefined || ds.filter !== undefined)) e.target.blur();
 });
