@@ -7,6 +7,7 @@ import './motion.js?v=1';
 const TZ = 'America/Phoenix';
 const ME_KEY = 'dinkduck.me'; // kept on this phone forever, survives the midnight reset
 const THEME_KEY = 'dinkduck.theme'; // 'auto' | 'light' | 'dark', per phone
+const TEXT_KEY = 'dinkduck.textsize'; // 'small' | 'normal' | 'large', per phone
 const COURTS_KEY = 'dinkduck.courts'; // the places this phone plays at, kept on the phone only
 const COURT_MAX = 40;
 const GROUPS_KEY = 'dinkduck.mygroups'; // this organizer's groups of players, kept on the phone only
@@ -214,6 +215,9 @@ let alertBusy = false;
 let theme = window.ddTheme?.choice() || 'auto';
 function applyTheme() { window.ddTheme?.apply(theme); }
 function setTheme(t) { theme = t; try { localStorage.setItem(THEME_KEY, t); } catch {} applyTheme(); }
+// Small, Normal or Large text, also per phone and set in theme.js before the first paint.
+let textSize = window.ddTheme?.textSize() || 'normal';
+function setTextSize(t) { textSize = t; try { localStorage.setItem(TEXT_KEY, t); } catch {} window.ddTheme?.applyText(t); }
 window.ddTheme?.darkQuery.addEventListener?.('change', applyTheme);
 // Re-check every minute and when the app comes back to the screen, so it flips at sunset while open.
 setInterval(applyTheme, 60000);
@@ -449,15 +453,15 @@ function teamNames(ids) { return ids.map(id => `<div>${nm(id)}</div>`).join('');
 function gameCard(g, ri, gi, big = true) {
   const done = isScored(g);
   const aWin = done && g.score.a > g.score.b, bWin = done && g.score.b > g.score.a;
-  const foot = done
-    ? `Final${g.score.at ? ` · ${clock(g.score.at)}` : ''}${g.score.by ? ` · ${esc(g.score.by)}` : ''}`
+  const by = done ? [g.score.at && clock(g.score.at), g.score.by && esc(g.score.by)].filter(Boolean).join(' · ') : '';
+  const status = done
+    ? `${by ? `<span class="by">${by}</span>` : ''}<span class="pill final">✓ Final</span>`
     : '<span class="tap">Tap to enter score</span>';
   return `
   <button class="card game pop ${done ? 'done' : ''}" data-score="${ri}:${gi}" aria-label="Court ${g.court} score">
-    <div class="game-h"><span class="caps">Court ${g.court}</span>${done ? '<span class="pill final">✓ Final</span>' : '<span class="live xs b"><i></i>On court</span>'}</div>
+    <div class="game-h"><span class="caps">Court ${g.court}</span><span class="game-m">${status}</span></div>
     <div class="team ${aWin ? 'win' : ''}"><span class="swatch"></span><div class="names">${teamNames(g.a)}</div><div class="pts">${done ? g.score.a : '–'}</div></div>
     <div class="team tb ${bWin ? 'win' : ''}"><span class="swatch"></span><div class="names">${teamNames(g.b)}</div><div class="pts">${done ? g.score.b : '–'}</div></div>
-    <div class="game-f">${foot}</div>
   </button>`;
 }
 
@@ -670,9 +674,9 @@ function viewLive() {
   const upcoming = rounds.slice(ci + 1).map((x, k) => roundCard(x, ci + 1 + k, 'next')).join('');
   const done = rounds.slice(0, ci).map((x, k) => roundCard(x, k, 'past')).reverse().join('');
   const mine = me && r.games.find(g => [...g.a, ...g.b].some(isMe));
-  const myLine = !me ? `<button class="note" data-act="who" style="display:block;width:100%;text-align:left;margin-bottom:16px">Tap to pick your name, so your games stand out. Your phone remembers it.</button>`
-    : mine ? `<div class="note" style="margin-bottom:16px">${esc(me)}, you're on <b>Court ${mine.court}</b> this round.</div>`
-    : r.byes.some(isMe) ? `<div class="note" style="margin-bottom:16px">${esc(me)}, you're sitting out this round.</div>` : '';
+  const myLine = !me ? `<button class="note my-line" data-act="who">Tap to pick your name, so your games stand out. Your phone remembers it.</button>`
+    : mine ? `<div class="note my-line">${esc(me)}, you're on <b>Court ${mine.court}</b> this round.</div>`
+    : r.byes.some(isMe) ? `<div class="note my-line">${esc(me)}, you're sitting out this round.</div>` : '';
   // A full rotation is the one natural finish line: offer the organizer to end the day (once per rotation).
   const played = currentIndex(rounds);
   const rot = defaultRounds(activeIds(S).length, S.courts);
@@ -685,15 +689,14 @@ function viewLive() {
     </section>` : '';
   const endBtn = isOrganizer() ? `<button class="btn soft end-day" data-act="end">End the day</button>` : '';
   return `
-  ${gameBar()}
   ${nudge}
-  <div class="hero">
-    <div><div class="caps game-name">${esc(gameTitle(S))}</div><div class="live caps" style="margin-top:10px"><i></i>Live now</div><div class="xl b" style="margin-top:8px">Round ${ci + 1}</div></div>
-    <div class="muted">${ci} played</div>
+  <div class="round-top">
+    <div class="round-now"><span class="n">Round ${ci + 1}</span><span class="live caps"><i></i>Live</span></div>
+    ${SHARE_CHIP}
   </div>
   ${roundTools()}
   ${myLine}
-  <section class="stack">${r.games.map((g, gi) => gameCard(g, ci, gi)).join('')}</section>
+  <section class="courts-now">${r.games.map((g, gi) => gameCard(g, ci, gi)).join('')}</section>
   ${r.byes.length ? `<section><div class="sec-h"><span class="caps">Sitting out</span></div><div class="chips">${r.byes.map(p => `<span class="chip sit">${nm(p)}</span>`).join('')}</div></section>` : ''}
   ${upcoming ? `<section><div class="sec-h"><span class="caps">Coming up</span><span class="xs muted">Changes if someone joins or leaves</span></div><div class="stack">${upcoming}</div></section>` : ''}
   ${done ? `<section><div class="sec-h"><span class="caps">Finished</span><span class="xs muted">Tap a game to fix its score</span></div><div class="stack">${done}</div></section>` : ''}
@@ -707,7 +710,7 @@ const nudgeSeen = () => { try { return localStorage.getItem(NUDGE_KEY) || ''; } 
 function roundTools() {
   const w = winByOf(S);
   const seg = canManage()
-    ? `<div class="seg mini" role="group" aria-label="Games to 11">${[2, 1].map(x => `<button data-live-win-by="${x}" class="${w === x ? 'on' : ''}">Win by ${x}</button>`).join('')}</div>`
+    ? `<div class="seg short" role="group" aria-label="Games to 11">${[2, 1].map(x => `<button data-live-win-by="${x}" class="${w === x ? 'on' : ''}">Win by ${x}</button>`).join('')}</div>`
     : `<span class="pill">To 11 · win by ${w}</span>`;
   const opts = canManage() ? `<button class="chip ghost" data-act="options"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Game options</button>` : '';
   return `<div class="round-tools">${seg}${opts}</div>`;
@@ -731,12 +734,13 @@ function roundCard(r, ri, kind) {
 }
 
 const loading = () => `<div class="empty"><div class="lg b">Loading game…</div></div>`;
-// Strip above a game: jump back to the list of games, or share this game's link.
+const SHARE_CHIP = '<button class="chip ghost" data-act="share"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>Share link</button>';
+// Strip above the players list: jump back to the list of games, or share this game's link.
 function gameBar() {
   const others = todaysGames().filter(g => g.id !== gameId).length;
   return `<div class="gamebar">
     <button class="chip ghost" data-act="lobby"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>Home${others ? ` · ${others + 1} games` : ''}</button>
-    <button class="chip ghost" data-act="share"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>Share link</button>
+    ${SHARE_CHIP}
   </div>`;
 }
 
@@ -1123,6 +1127,10 @@ function renderSheet() {
       ${push.enabled() ? `<section class="set" id="alerts">${alertsBlock()}</section>` : ''}
       <section class="set" id="places">${placesBlock()}</section>
       <section class="set">
+        <div class="set-h"><span class="b">Text size</span><span class="xs muted">Only on this phone</span></div>
+        <div class="seg" role="group" aria-label="Text size">${[['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']].map(([v, l]) => `<button data-text-size="${v}" class="${textSize === v ? 'on' : ''}" aria-pressed="${textSize === v}">${l}</button>`).join('')}</div>
+      </section>
+      <section class="set">
         <div class="set-h"><span class="b">Appearance</span></div>
         <div class="seg">${[['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => `<button data-theme="${v}" class="${theme === v ? 'on' : ''}">${l}</button>`).join('')}</div>
         ${theme === 'auto' ? `<p class="xs muted" style="margin-top:8px">${autoHint()}</p>` : ''}
@@ -1343,6 +1351,7 @@ document.addEventListener('click', e => {
     return store.update(`access/${gameId}`, { [`claims/${pid}`]: null, ...(uid ? { [`phones/${uid}`]: null, [`blocked/${uid}`]: true } : {}) })
       .then(() => toast(`Unlinked. The next phone that picks ${name(pid)} gets it.`)).catch(() => toast('Could not save. Check your connection.'));
   }
+  if (d.textSize) { setTextSize(d.textSize); renderSheet(); return; }
   if (d.theme) { setTheme(d.theme); renderSheet(); return; }
   if (t.id === 'bell') return bellTap();
   if (d.open) { openGame(d.open); tab = 'live'; window.scrollTo(0, 0); return render(true); }
