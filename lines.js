@@ -6,10 +6,13 @@
   var LINES = [
     'Greg called it out. The ball was still in the air.',
     'Greg says he\'s a 4.0. Greg also says he\'s five minutes away.',
+    'Greg yelled “yours!” He was playing singles.',
     'Greg apologized to the net. They\'re working things out.',
     'Greg\'s knee can predict rain. It has never predicted a lob.',
+    'Greg\'s warm-up is parking.',
     'Greg blamed the paddle. The paddle has been cleared of all wrongdoing.',
     'Greg covers his half of the court and, emotionally, yours.',
+    'Greg\'s third shot drop is in its second year of development.',
   ];
   function line(now) { return LINES[Math.floor((now || Date.now()) / EVERY) % LINES.length]; }
   // Put the current line on the page, touching it only when it has changed.
