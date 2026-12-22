@@ -1,6 +1,6 @@
 import { planRounds } from './scheduler.js?v=13';
-import { createStore, savedUid } from './store.js?v=14';
-import * as push from './push.js?v=13';
+import { createStore, savedUid } from './store.js?v=15';
+import * as push from './push.js?v=14';
 import './motion.js?v=2';
 
 // ---------- Constants ----------
@@ -2354,7 +2354,6 @@ function openGame(id) {
   setUrlGame(gameId);
   try { if (gameId) localStorage.setItem(GAME_KEY, JSON.stringify({ id: gameId, day: today() })); else localStorage.removeItem(GAME_KEY); } catch {}
   if (!gameId) { clearSnap(); return; }
-  push.refresh(store, me, gameId);
   const watching = gameId;
   let seen = false;
   unwatchGame = store.watch(`games/${watching}`, raw => {
@@ -2385,6 +2384,8 @@ function openGame(id) {
     flushPending(watching, S);
     withPending(S, watching);
     const first = !liveSeen; liveSeen = true;
+    // Alerts follow a game once it's really on, so looking at a scheduled one doesn't silence today's.
+    if (first) push.refresh(store, me, watching);
     if (first && snap) hadSession = true;
     saveSnap();
     const changedShape = !hadSession; hadSession = true;

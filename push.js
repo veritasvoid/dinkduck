@@ -1,7 +1,7 @@
 // Push alerts on this phone: subscribe, mute, and nudge the Worker when a round may have started.
 // Subscriptions are stored in Firebase under dinkduck/push/subs/<key> (write-only for the app;
 // only the Worker, signed in with a service account, can read them).
-import { PUSH_CONFIG } from './config.js?v=11';
+import { PUSH_CONFIG } from './config.js?v=12';
 
 const MUTE_KEY = 'dinkduck.muted';
 const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');

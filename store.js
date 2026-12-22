@@ -6,7 +6,7 @@
 //   update(path, { 'a/b': v, ... })    several children at once (all or nothing)
 //   uid                                this phone's anonymous sign-in id ('local' on this device only, null until the first sign-in)
 //   ready                              resolves with uid once there is one; onAuth(cb) hears every change
-import { FIREBASE_CONFIG } from './config.js?v=11';
+import { FIREBASE_CONFIG } from './config.js?v=12';
 
 const BASE = 'dinkduck';
 const UID_KEY = 'dinkduck.uid'; // the last sign-in id, so the app knows who it is before the network answers

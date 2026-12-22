@@ -17,7 +17,7 @@ export const FIREBASE_CONFIG = {
 // enabled: false turns round alerts off for everyone (no bell, no alerts in settings, nothing sent),
 // while keeping phones' sign-ups so alerts come back as they were when it's set to true again.
 export const PUSH_CONFIG = {
-  enabled: false,
+  enabled: true,
   vapidPublicKey: "BKcxTF4S0NDy3OVAOB_UuK-6mxoAaImrGK0rgK4rnONJRnctG88iD-W9q_fcbTjYbTB2hSt2EgFf5jC3QNqP5WQ",
   workerUrl: "https://dinkduck-push.veritasvoid2025.workers.dev",
 };
