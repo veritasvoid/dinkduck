@@ -538,21 +538,21 @@ body.nogame nav.tabs { display: none; }
   content: ''; position: absolute; left: 8px; top: 5px; width: 148px; height: 148px; border-radius: 50%; pointer-events: none;
   background: radial-gradient(ellipse 75% 48% at 36% 12%, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.08) 62%, transparent 64%), radial-gradient(circle, transparent 62%, rgba(0, 0, 0, 0.28) 72%);
 }
-/* The sun's arc over the badge (sun.js). The card's top edge is the horizon it rises from and sets behind. */
+/* The sun's arc over the badge (sun.js), with the times in the corners where the arc leaves room. The card's top edge is the horizon it rises from and sets behind. */
 .sun-arc { position: absolute; left: 50%; bottom: 100%; width: 212px; height: 114px; margin-left: -106px; overflow: visible; }
 .sun-path, .sun-trail { fill: none; stroke-linecap: round; }
 .sun-path { stroke: var(--muted); stroke-opacity: 0.45; stroke-width: 2.5; stroke-dasharray: 0.1 7; }
 .sun-trail { stroke-width: 3.5; }
 .sun-trail[data-night] { stroke: #7d89a6; }
-.sun-moon { fill: #5d6b8a; }
-[data-theme="dark"] .sun-moon { fill: #e4e7f0; }
-.sun-l { position: absolute; bottom: calc(100% + 10px); font-size: max(12px, calc(12px * var(--ts))); line-height: 1.35; color: var(--muted); white-space: nowrap; }
+.moon-dark { fill: #6d7890; }
+.moon-rim { fill: none; stroke: #6d7890; stroke-width: 1; }
+[data-theme="dark"] .moon-dark { fill: #33373f; }
+[data-theme="dark"] .moon-rim { stroke: rgba(255, 255, 255, 0.25); }
+.sun-l { position: absolute; bottom: calc(100% + 66px); font-size: max(12px, calc(12px * var(--ts))); line-height: 1.35; color: var(--muted); white-space: nowrap; }
 .sun-l b { display: block; font-size: calc(14px * var(--ts)); font-weight: 800; color: var(--ink); }
 .sun-l.l { left: 2px; text-align: left; }
 .sun-l.r { right: 2px; text-align: right; }
-/* Large text or a small phone: the times move up to the corners, where the arc leaves more room */
-[data-text="large"] .sun-l { bottom: calc(100% + 66px); }
-@media (max-width: 374px) { .sun-l, [data-text="large"] .sun-l { bottom: calc(100% + 72px); } }
+@media (max-width: 374px) { .sun-l { bottom: calc(100% + 72px); } }
 /* Alerts and settings, one on each side of the badge, each with a small label under it */
 .hero-btns .bell, .set-btn { position: absolute; top: 16px; width: 44px; height: 44px; }
 .hero-btns .bell { left: 22px; }
