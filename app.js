@@ -263,7 +263,7 @@ const gamesWhere = test => Object.entries(games).filter(([, g]) => g && g.player
 const todaysGames = () => gamesWhere(g => g.day === today() && g.planned !== true).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
 // ---------- Scheduled games ----------
-// A game for later is saved with the others, marked `planned: true`, with its day, maybe a time, whoever is coming so
+// A game for later is saved with the others, marked `planned: true`, with its day and time, whoever is coming so
 // far and no rounds. On the day the organizer ticks who's here and starts it: same id, so a shared link keeps working.
 // Until then only the organizer's phone can change it.
 const isPlan = g => g?.planned === true && typeof g.day === 'string' && DAY.test(g.day) && g.day >= today() && g.day <= addDays(today(), PLAN_AHEAD);
@@ -599,7 +599,7 @@ function render(force = false) {
   shownView = view; shownHtml = html;
   ddLines.show(); // the line under the name (lines.js)
   // Don't redraw a sheet while something is being typed in it.
-  if (sheetState && sheetState.type !== 'newp' && sheetState.type !== 'paste' && !(sheetState.type === 'options' && document.activeElement?.id === 'game-rename') && document.activeElement?.id !== 'me-name') renderSheet();
+  if (sheetState && sheetState.type !== 'newp' && sheetState.type !== 'paste' && document.activeElement?.id !== 'plan-time' && !(sheetState.type === 'options' && document.activeElement?.id === 'game-rename') && document.activeElement?.id !== 'me-name') renderSheet();
   fitBottomBar();
   trackBack();
 }
@@ -820,8 +820,8 @@ function viewHere() {
   <div class="topbar"><button class="back" data-act="back">${BACK}Back</button><button class="back" data-group-edit="${esc(g.id)}">Edit group</button></div>
   <div class="hero tight"><div><div class="xl b">${later ? 'Who\'s coming?' : 'Who\'s here?'}</div><div class="muted" style="margin-top:6px">${esc(g.name)} · ${g.players.length} player${g.players.length === 1 ? '' : 's'}</div></div></div>
   ${nameField()}
-  ${whenField()}
   <section class="card sum">
+    <div class="sum-row"><span class="sum-k">When</span><span class="sum-v">${whenValue().split(' · ').map((x, i) => (i ? `<span class="xs muted sum-sub">${esc(x)}</span>` : esc(x))).join('')}</span><button class="linkbtn" data-act="when">${later && !(draft.day && draft.time) ? 'Pick' : 'Change'}</button></div>
     <div class="sum-row"><span class="sum-k">Place</span><span class="sum-v">${esc(draft.location || 'No place')}<span class="xs muted sum-sub">${courtsTxt} · win by ${draft.winBy}</span></span><button class="linkbtn" data-act="place-toggle">${placeOpen ? 'Done' : 'Change'}</button></div>
     ${placeOpen ? `<div class="place-pick">
       <label class="caps">Where</label>
@@ -1037,30 +1037,33 @@ function nameField() {
     <div id="name-note" aria-live="polite">${nameNote()}</div>
   </section>`;
 }
-// Now, or a later day with an optional time. The week ahead is one tap; any other day is in the date box.
+// When the game is: one line that opens the calendar sheet.
+const whenValue = () => (draft.when !== 'later' ? 'Now' : draft.day ? `${dayLabel(draftDay())} · ${draft.time ? timeLabel(draft.time) : 'add a time'}` : 'Pick a day and time');
 function whenField() {
-  const later = draft.when === 'later', t = today(), day = draftDay();
-  const chip = d => {
-    const [top, bottom] = d === t ? ['Today', ''] : dayDateText(d).split(', ');
-    return `<button data-day="${d}" class="${d === day ? 'on' : ''}" aria-pressed="${d === day}"><b>${top}</b>${bottom ? `<span>${bottom}</span>` : ''}</button>`;
-  };
-  return `<section class="when">
+  return `<section>
     <label class="caps">When</label>
-    <div class="seg">${[['now', 'Now'], ['later', 'Later']].map(([v, l]) => `<button data-when="${v}" class="${draft.when === v ? 'on' : ''}">${l}</button>`).join('')}</div>
-    ${later ? `<div class="days" role="group" aria-label="Day">${Array.from({ length: 8 }, (_, i) => chip(addDays(t, i))).join('')}</div>
-    <div class="when-row">
-      <div><label class="caps" for="plan-day">Or pick a date</label><div class="field"><input id="plan-day" type="date" data-draft-day value="${day}" min="${t}" max="${addDays(t, PLAN_AHEAD)}"></div></div>
-      <div><label class="caps" for="plan-time">Time (optional)</label><div class="field"><input id="plan-time" type="time" data-draft-time value="${esc(draft.time)}"></div></div>
-    </div>` : ''}
+    <button class="when-btn" data-act="when">${CAL}<span>${esc(whenValue())}</span></button>
   </section>`;
 }
-// Redraws only what depends on the name or the day, so the keyboard or date wheel being used stays open.
+// A month to pick a day from, Sunday first. Days that have passed or are too far ahead can't be tapped.
+function calendar(month) {
+  const t = today(), max = addDays(t, PLAN_AHEAD), first = `${month}-01`;
+  const blanks = dayDate(first).getUTCDay(), picked = draft.when === 'later' && draft.day ? draftDay() : '';
+  const title = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(dayDate(first));
+  const days = [];
+  for (let d = first; d.startsWith(month); d = addDays(d, 1)) days.push(d);
+  const arrow = (to, off, label, path) => `<button class="cal-nav" data-month="${to}" aria-label="${label}" ${off ? 'disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg></button>`;
+  return `<div class="cal">
+    <div class="cal-h">${arrow(addDays(first, -1).slice(0, 7), month <= t.slice(0, 7), 'Previous month', 'M15 5l-7 7 7 7')}<span class="b" aria-live="polite">${title}</span>${arrow(addDays(days.at(-1), 1).slice(0, 7), month >= max.slice(0, 7), 'Next month', 'M9 5l7 7-7 7')}</div>
+    <div class="cal-g">${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(x => `<span class="xs muted" aria-hidden="true">${x}</span>`).join('')}${'<span></span>'.repeat(blanks)}${days.map(d => `<button data-day="${d}" class="${d === picked ? 'on' : ''}${d === t ? ' now' : ''}" aria-pressed="${d === picked}" aria-label="${dayDateText(d)}" ${d < t || d > max ? 'disabled' : ''}>${+d.slice(8)}</button>`).join('')}</div>
+  </div>`;
+}
+// Redraws only what depends on the name, so the keyboard stays open.
 function refreshDraftNotes() {
   const note = $('#name-note'), html = nameNote();
   if (note && note.innerHTML !== html) note.innerHTML = html;
   const b = document.querySelector('[data-act="start"]');
   if (b) { const st = startState(draft.names.length, b.dataset.verb || 'Add'); b.disabled = st.off; b.textContent = st.text; }
-  document.querySelectorAll('.days [data-day]').forEach(x => { const on = x.dataset.day === draftDay(); x.classList.toggle('on', on); x.setAttribute('aria-pressed', String(on)); });
 }
 // Under the name box: whether another game that day already has this name.
 function nameNote() {
@@ -1078,6 +1081,8 @@ function startState(n, verb) {
   const later = draft.when === 'later';
   if (!cleanCourt(draft.name)) return { off: true, text: later ? 'Name the game first' : 'Name the game to start' };
   if (draftNamed().clash) return { off: true, text: 'Pick a different name' };
+  if (later && !draft.day) return { off: true, text: 'Pick a day and time' };
+  if (later && !draft.time) return { off: true, text: 'Add a time' };
   if (later) return n < 1 ? { off: true, text: `${verb} at least 1 player` } : { off: false, text: draft.planId ? 'Save changes' : `Schedule for ${draftDay() === today() ? 'later today' : dayLabel(draftDay())}` };
   if (n < 4) return { off: true, text: `${verb} at least 4 players${n ? ` (${n} so far)` : ''}` };
   return { off: false, text: `Start with ${n} players` };
@@ -1451,6 +1456,15 @@ function renderSheet() {
         <button class="btn plain" data-act="restart">Start over with the same players</button>
         <button class="btn plain" data-act="close">Keep playing</button>
       </div></div>`;
+  } else if (sheetState.type === 'when') {
+    sh.innerHTML = `<div class="wrap"><div class="grab"></div>
+      <div class="sheet-h"><div class="lg b">When?</div><button class="x" data-act="close" aria-label="Close">✕</button></div>
+      ${calendar(sheetState.month)}
+      ${draft.when === 'later' && draft.day ? `<div class="time-row ${draft.time ? '' : 'need'}"><label class="b" for="plan-time">Time <span class="req">Required</span></label><div class="field"><input id="plan-time" type="time" data-draft-time value="${esc(draft.time)}"></div></div>` : ''}
+      <div class="stack" style="margin-top:20px">
+        ${draft.when === 'later' && draft.day ? `<button class="btn" id="when-done" data-act="close" ${draft.time ? '' : 'disabled'}>${draft.time ? 'Done' : 'Add a time'}</button>` : ''}
+        ${draft.planId ? '' : `<button class="btn plain" data-act="when-now">Play now${draft.when === 'later' ? ' instead' : ''}</button>`}
+      </div></div>`;
   } else if (sheetState.type === 'confirm-cancel') {
     const g = planById(sheetState.id);
     if (!g) return closeSheet();
@@ -1637,6 +1651,7 @@ function startGame() {
   const { clash } = draftNamed();
   if (clash) { render(true); $('#game-name')?.scrollIntoView({ block: 'center' }); return toast(clashText(clash)); }
   const later = draft.when === 'later';
+  if (later && !(draft.day && draft.time)) return;
   if (names.length < (later ? 1 : 4)) return;
   const players = {};
   names.forEach((n, i) => { players[uid() + i] = { name: n, active: true, order: i }; });
@@ -1683,7 +1698,7 @@ function savePlan(s) {
   const id = draft.planId || newGameId();
   s.planned = true;
   s.day = draftDay();
-  if (TIME.test(draft.time)) s.time = draft.time;
+  s.time = draft.time;
   // Any phone may clear a game a day after createdAt (see mayClear and database.rules.json), and phones still on an
   // older version clear every game that isn't today's. Counting from the day it's played keeps a scheduled game safe.
   s.createdAt = Math.max(Date.now(), Date.parse(`${s.day}T00:00:00-07:00`));
@@ -1709,7 +1724,6 @@ function editPlan(id, when) {
   window.scrollTo(0, 0); render(true);
 }
 function clearDraft() { Object.assign(draft, { names: [], name: '', groupId: null, planId: null, when: 'now', day: '', time: '' }); addHint = null; }
-function setWhen(when) { draft.when = when; if (when === 'later' && !(draft.day >= today())) draft.day = addDays(today(), 1); }
 
 document.addEventListener('click', e => {
   const t = e.target.closest('button, [data-score]');
@@ -1718,8 +1732,8 @@ document.addEventListener('click', e => {
   if (d.tab) { tab = d.tab; lateHint = null; screen = null; window.scrollTo(0, 0); render(true); return; }
   if (d.nudgeKeep) { try { localStorage.setItem(NUDGE_KEY, d.nudgeKeep); } catch {} return render(true); }
   if (d.useName) { draft.name = d.useName; shownHtml = null; return render(true); }
-  if (d.when) { setWhen(d.when); return render(true); }
-  if (d.day) { draft.day = d.day; return render(true); }
+  if (d.month) { sheetState.month = d.month; return renderSheet(); }
+  if (d.day) { draft.when = 'later'; draft.day = d.day; return render(true); }
   if (d.plan) { screen = { kind: 'plan', id: d.plan }; tab = 'home'; window.scrollTo(0, 0); return render(true); }
   if (d.groupStart) return openHere(d.groupStart);
   if (d.groupEdit) { screen = { kind: 'group', gid: d.groupEdit, from: screen?.kind === 'here' ? 'here' : null }; groupHint = null; window.scrollTo(0, 0); return render(true); }
@@ -1886,6 +1900,8 @@ document.addEventListener('click', e => {
       if (recap) openSheet({ type: 'recap', recap });
       return slowNote(clearGame(id)).then(() => { if (!recap) toast('Game ended. See you next time!'); }).catch(() => toast(SAVE_FAILED));
     }
+    case 'when': return openSheet({ type: 'when', month: (draft.when === 'later' && draft.day ? draftDay() : today()).slice(0, 7) });
+    case 'when-now': draft.when = 'now'; draft.day = draft.time = ''; closeSheet(); return render(true);
     case 'plan-edit': return editPlan(screen?.id, 'later');
     case 'plan-start': return editPlan(screen?.id, 'now');
     case 'plan-share': return sharePlan(planById(screen?.id));
@@ -1901,7 +1917,7 @@ document.addEventListener('click', e => {
     case 'schedule-page': screen = { kind: 'start', later: true }; window.scrollTo(0, 0); return render(true);
     case 'start-page': screen = { kind: 'start' }; window.scrollTo(0, 0); return render(true);
     case 'lobby': screen = null; tab = 'home'; window.scrollTo(0, 0); return render(true);
-    case 'new-game': clearDraft(); setWhen(screen?.later ? 'later' : 'now'); screen = { kind: 'setup' };
+    case 'new-game': clearDraft(); draft.when = screen?.later ? 'later' : 'now'; screen = { kind: 'setup' };
       draft.location = homePlace(); draft.winBy = 2; placeOpen = false; window.scrollTo(0, 0); return render(true);
     case 'share': return shareGame();
     case 'save-score': return saveScore();
@@ -1916,7 +1932,7 @@ function openHere(gid) {
   const g = findGroup(gid);
   if (!g) return;
   openGame(null);
-  clearDraft(); setWhen(screen?.later ? 'later' : 'now');
+  clearDraft(); draft.when = screen?.later ? 'later' : 'now';
   screen = { kind: 'here', gid };
   draft.groupId = gid; draft.courts = g.courts; hereFilter = '';
   // Only a place still on this phone's list is used; one removed in settings stays removed.
@@ -2119,13 +2135,14 @@ document.addEventListener('input', e => {
 // Renaming a court: save when the field loses focus or Enter is pressed.
 document.addEventListener('change', e => {
   const ds = e.target.dataset || {};
-  if (ds.draftTime !== undefined) { draft.time = TIME.test(e.target.value) ? e.target.value : ''; return; }
-  if (ds.draftDay !== undefined) {
-    // iPhones report every turn of the date wheel, so nothing is redrawn here. Days out of range are pulled back in.
-    const v = e.target.value, t = today(), max = addDays(t, PLAN_AHEAD);
-    if (DAY.test(v)) draft.day = v < t ? t : v > max ? max : v;
-    if (v !== draftDay()) e.target.value = draftDay();
-    return refreshDraftNotes();
+  if (ds.draftTime !== undefined) { 
+    // iPhones report every turn of the time wheel, so the box isn't redrawn; the page is once it or the sheet closes.
+    draft.time = TIME.test(e.target.value) ? e.target.value : '';
+    e.target.closest('.time-row').classList.toggle('need', !draft.time);
+    const done = $('#when-done');
+    if (done) { done.disabled = !draft.time; done.textContent = draft.time ? 'Done' : 'Add a time'; }
+    pendingRender = true;
+    return;
   }
   const kind = e.target.dataset?.placePick;
   if (kind) {

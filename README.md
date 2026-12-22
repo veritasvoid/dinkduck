@@ -13,8 +13,8 @@ The line under the name on the home screen changes every 15 minutes; edit the li
   the gear button with your name), so a crew in another city never sees ours. Tap the house next to a place to
   make it your **home court**: it fills in on its own for a new game or group, and you pick another place from
   the dropdown when you play somewhere else
-- Schedule a game for later: "Schedule one for later" on the home screen, or **When: Later** while setting up a game. Pick a day
-  (up to 90 days ahead), a time if you like, and whoever is coming so far (one name is enough). It shows under Coming up for
+- Schedule a game for later: "Schedule one for later" on the home screen, or the **When** line while setting up a game. Pick a day
+  (up to 90 days ahead) and a time, both needed, and whoever is coming so far (one name is enough). It shows under Coming up for
   everyone, with a link to share. On the day the organizer opens it, ticks who's here and starts it; the rounds are made then.
   Only the organizer's phone can change, start or cancel it. One that never starts clears at midnight that day
 - Several games at once: the home screen lists every game running today (location, players, round);
