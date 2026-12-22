@@ -38,7 +38,6 @@
   var css = function (c) { return 'rgb(' + c.join(',') + ')'; };
   var mix = function (c, to, k) { return c.map(function (v, i) { return Math.round(v + (to[i] - v) * k); }); };
   var clock = function (t) { return new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(t); };
-  function span(ms) { var m = Math.max(1, Math.round(ms / 60000)); return m >= 60 ? Math.floor(m / 60) + 'h ' + (m % 60) + 'm' : m + 'm'; }
   function on(p) { var a = Math.PI * (1 - p); return { x: CX + R * Math.cos(a), y: CY - R * Math.sin(a) }; }
   function arc(p) { var e = on(p); return 'M' + (CX - R) + ' ' + CY + 'A' + R + ' ' + R + ' 0 0 1 ' + e.x.toFixed(1) + ' ' + e.y.toFixed(1); }
   function label(side, name, value) { return '<span class="sun-l ' + side + '">' + name + '<b>' + value + '</b></span>'; }
@@ -108,8 +107,8 @@
       }
       var defs = '<linearGradient id="sun-t" gradientUnits="userSpaceOnUse" x1="' + (CX - R) + '" y1="0" x2="' + (CX + R) + '" y2="0">' + stops + '</linearGradient>';
       var sun = drawSun(c, heightAt(p, today, lat));
-      var left = span(today.set - now), set = clock(today.set);
-      return draw(defs + sun.defs, 'stroke="url(#sun-t)"', p, sun.body, label('l', 'Light left', left), label('r', 'Sunset', set), left + ' of daylight left. Sunset ' + set);
+      var rise = clock(today.rise), set = clock(today.set);
+      return draw(defs + sun.defs, 'stroke="url(#sun-t)"', p, sun.body, label('l', 'Sunrise', rise), label('r', 'Sunset', set), 'The sun is up. Sunrise ' + rise + ', sunset ' + set);
     }
     var from = now < today.rise ? times(-1).set : today.set, to = now < today.rise ? today.rise : times(1).rise;
     if (!from || !to) return '';
