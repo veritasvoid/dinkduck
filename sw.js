@@ -1,9 +1,9 @@
 // Opening the app: ask the network for the page, but only for a moment. On a weak signal the saved copy opens instead.
 // Everything else (scripts, styles, fonts, logos) comes from the saved copy straight away. Those are saved together
 // as one set each time CACHE changes, so bump it with every update (see README > Shipping an update).
-const CACHE = 'dinkduck-v53';
+const CACHE = 'dinkduck-v54';
 const PAGE_WAIT = 2500;
-const SHELL = ['index.html', 'styles.css?v=42', 'app.js?v=45', 'motion.js?v=2', 'theme.js?v=16', 'lines.js?v=4', 'sun.js?v=2', 'scheduler.js?v=13', 'planner.js?v=1', 'store.js?v=15', 'push.js?v=15', 'config.js?v=12', 'vendor/firebase.js?v=11',
+const SHELL = ['index.html', 'styles.css?v=43', 'app.js?v=46', 'motion.js?v=2', 'theme.js?v=16', 'lines.js?v=4', 'sun.js?v=2', 'scheduler.js?v=13', 'planner.js?v=1', 'store.js?v=15', 'push.js?v=15', 'config.js?v=12', 'vendor/firebase.js?v=11',
   'fonts/inter.woff2', 'fonts/inter-ext.woff2', 'fonts/bricolage.woff2',
   'manifest.webmanifest', 'icons/logo-light-512.webp', 'icons/logo-dark-512.webp', 'icons/logo-light-256.webp', 'icons/logo-dark-256.webp', 'icons/logo-256.png', 'icons/icon-192.png', 'icons/apple-touch-icon.png?v=2'];
 

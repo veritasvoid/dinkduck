@@ -695,7 +695,7 @@ function planRow(g) {
   const mineHere = me && Object.values(g.players).some(p => sameName(p.name, me));
   return `<button class="row" data-plan="${esc(g.id)}">
     <span class="ic">${CAL}</span>
-    <span class="t"><span class="b">${esc(gameTitle(g))}</span>${place ? `<span class="at">${esc(place)}</span>` : ''}<span class="xs muted dots"><b>${esc(whenText(g))}</b><span>${n}&nbsp;player${n === 1 ? '' : 's'}</span></span></span>
+    <span class="t"><span class="b">${esc(gameTitle(g))}</span>${place ? `<span class="at">${esc(place)}</span>` : ''}<span class="xs muted dots"><b>${esc(dayLabel(g.day))}</b>${g.time ? `<b>${esc(timeLabel(g.time))}</b>` : ''}<span>${n}&nbsp;player${n === 1 ? '' : 's'}</span></span></span>
     ${mineHere ? '<span class="pill green">You\'re in</span>' : `<span class="chev">${CHEVRON}</span>`}
   </button>`;
 }
@@ -1292,6 +1292,8 @@ function refreshScoreMeta() {
 
 function openSheet(state) { sheetState = state; renderSheet(); const sh = $('#sheet'), sc = $('#scrim'); sh.hidden = sc.hidden = false; requestAnimationFrame(() => { sh.classList.add('show'); if (sheetState) { sh.classList.add('show'); sc.classList.add('show'); } }); trackBack(); }
 function closeSheet() { sheetState = null; const sh = $('#sheet'), sc = $('#scrim'); sh.classList.remove('show'); sc.classList.remove('show'); setTimeout(() => { if (!sheetState) { sh.hidden = sc.hidden = true; sh.innerHTML = ''; } }, 270); if (pendingRender) render(); }
+// Take the dimming away the moment it has faded, not when the sheet is done sliding, so the strip behind the clock clears with the page.
+$('#scrim').addEventListener('transitionend', () => { if (!sheetState) $('#scrim').hidden = true; });
 
 // The day's results, copied out so they can still be shown after the game is gone.
 function recapOf(s) {

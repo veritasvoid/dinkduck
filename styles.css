@@ -322,8 +322,10 @@ nav.tabs .glide { border-radius: 28px; }
 .seg.short .glide { border-radius: 14px; }
 
 /* Bottom sheet */
-.scrim { position: fixed; inset: 0; background: rgba(21, 23, 26, 0.4); z-index: 40; opacity: 0; transition: opacity 0.2s; }
-.scrim.show { opacity: 1; }
+/* The dimming fades its color, not its opacity. iPhones tint the strip behind the clock with this layer's background
+   color and ignore its opacity, so an opacity fade left that strip gray after the page had cleared. */
+.scrim { position: fixed; inset: 0; background-color: rgba(21, 23, 26, 0); z-index: 40; transition: background-color 0.2s; }
+.scrim.show { background-color: rgba(21, 23, 26, 0.4); }
 .sheet {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
   background: var(--paper); border-radius: 32px 32px 0 0; box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.18);
@@ -617,7 +619,7 @@ body.nogame nav.tabs { display: none; }
 .home-live .row .t .xs { white-space: normal; }
 /* Parts with a dot between them. When one wraps to a new line its dot lands in the clipped strip on the left, so none is left hanging */
 .home-live .row .t .dots { display: flex; flex-wrap: wrap; margin-left: -0.8em; clip-path: inset(0 0 0 0.8em); }
-.dots > * { position: relative; padding-left: 0.8em; }
+.dots > * { position: relative; padding-left: 0.8em; white-space: nowrap; }
 .dots > *::before { content: '·'; position: absolute; left: 0; width: 0.8em; text-align: center; font-weight: 400; }
 .row .live i { display: block; }
 .row .pill { flex: none; }
