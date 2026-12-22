@@ -103,6 +103,15 @@
     return dark;
   }
 
-  window.ddTheme = { KEY: KEY, choice: choice, apply: apply, isDark: isDark, autoInfo: autoInfo, sunTimes: sunTimes, place: place, darkQuery: darkQuery };
-  try { apply(); } catch (e) {}
+  // Text size: Small, Normal or Large, kept on this phone. styles.css scales everything from data-text.
+  var TEXT_KEY = 'dinkduck.textsize';
+  function textSize() {
+    var t = null;
+    try { t = localStorage.getItem(TEXT_KEY); } catch (e) {}
+    return t === 'small' || t === 'large' ? t : 'normal';
+  }
+  function applyText(t) { document.documentElement.dataset.text = t || textSize(); }
+
+  window.ddTheme = { textSize: textSize, applyText: applyText, KEY: KEY, choice: choice, apply: apply, isDark: isDark, autoInfo: autoInfo, sunTimes: sunTimes, place: place, darkQuery: darkQuery };
+  try { applyText(); apply(); } catch (e) {}
 })();

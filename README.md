@@ -43,6 +43,8 @@ The line under the name on the home screen changes every 15 minutes; edit the li
   **Switched off for now** (`enabled: false` in `PUSH_CONFIG`, `config.js`): no bell, nothing in settings and
   nothing sent. Phones that signed up stay signed up, so setting it back to `true` brings alerts back as they were
 - Dark mode (Auto / Light / Dark, per phone). Auto follows the phone if it switches light/dark on its own, otherwise it goes dark from sunset to sunrise (worked out from the time zone, no location prompt)
+- Text size (Small / Normal / Large, per phone) in settings. In `styles.css` every text size is its Normal size times `--ts`,
+  so give new text a size the same way
 - Games clear at midnight Arizona time
 - Installable to the home screen (iPhone: Share > Add to Home Screen; Android: menu > Install app)
 
