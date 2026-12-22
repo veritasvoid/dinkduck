@@ -51,7 +51,7 @@ The line under the name on the home screen changes every 15 minutes; edit the li
   clears at midnight, and nothing is kept for next time. Two players can't share a name in one game; the app asks
   for a last initial instead ("Mike B")
 - Round alerts: "You're up on Court 2 with X vs. Y and Z" or "You're sitting this round", with a bell to mute.
-  **Switched off for now** (`enabled: false` in `PUSH_CONFIG`, `config.js`): no bell, nothing in settings and
+  To switch them off for everyone, set `enabled: false` in `PUSH_CONFIG` (`config.js`): no bell, nothing in settings and
   nothing sent. Phones that signed up stay signed up, so setting it back to `true` brings alerts back as they were
 - Dark mode (Auto / Light / Dark, per phone). Auto follows the phone if it switches light/dark on its own, otherwise it goes dark from sunset to sunrise (worked out from the time zone, no location prompt)
 - Text size (Small / Normal / Large, per phone) in settings. In `styles.css` every text size is its Normal size times `--ts`,
