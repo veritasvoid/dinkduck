@@ -464,6 +464,7 @@ function gameCard(g, ri, gi, big = true) {
 const CHEVRON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
 const PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg>';
 const PENCIL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>';
+const BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
 const LINK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>';
 const GEAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
 
@@ -557,7 +558,7 @@ function viewHome() {
 function viewStart() {
   const empty = `<button class="card gcard gcard-empty" data-act="group-new"><span class="gname">Make your first group</span><span class="xs muted">A group remembers your crew, so starting a game is just ticking who's here.</span></button>`;
   return `
-  <div class="topbar"><button class="back" data-act="back">‹ Back</button></div>
+  <div class="topbar"><button class="back" data-act="back">${BACK}Back</button></div>
   <div class="hero tight"><div class="xl b">Start a game</div></div>
   <section>
     <div class="sec-h center-h"><span class="caps">Your groups</span>${groups.length ? '<button class="chip add" data-act="group-new">+ New group</button>' : ''}</div>
@@ -590,7 +591,7 @@ function viewHere() {
   const sub = n < 4 ? 'You need at least 4 to start.'
     : `${used} court${used === 1 ? '' : 's'} in use · ${sits ? `${sits} sit${sits === 1 ? 's' : ''} out each round` : 'everyone plays every round'}`;
   return `
-  <div class="topbar"><button class="back" data-act="back">‹ Back</button><button class="back" data-group-edit="${esc(g.id)}">Edit group</button></div>
+  <div class="topbar"><button class="back" data-act="back">${BACK}Back</button><button class="back" data-group-edit="${esc(g.id)}">Edit group</button></div>
   <div class="hero tight"><div><div class="xl b">Who's here?</div><div class="muted" style="margin-top:6px">${esc(g.name)} · ${g.players.length} player${g.players.length === 1 ? '' : 's'}</div></div></div>
   ${nameField()}
   <section class="card sum">
@@ -626,7 +627,7 @@ function viewGroup() {
   if (!g) { screen = null; return viewHome(); }
   const n = g.players.length;
   return `
-  <div class="topbar"><button class="back" data-act="back">‹ Back</button></div>
+  <div class="topbar"><button class="back" data-act="back">${BACK}Back</button></div>
   <div class="hero tight"><div><div class="caps">${screen.isNew ? 'New group' : 'Group'}</div><div class="xl b" style="margin-top:8px">${esc(g.name || 'New group')}</div></div></div>
   <section>
     <label class="caps" for="grp-name">Group name</label>
@@ -822,7 +823,7 @@ function winBySeg(cur, attr = 'win-by') {
 function viewSetup() {
   const n = draft.names.length;
   return `
-  <div class="topbar"><button class="back" data-act="back">‹ Back</button></div>
+  <div class="topbar"><button class="back" data-act="back">${BACK}Back</button></div>
   <div class="hero tight"><div><div class="caps">One-off game</div><div class="xl b" style="margin-top:8px">Game settings</div></div></div>
   ${nameField()}
   <section>
@@ -959,7 +960,7 @@ function editInfo(id) {
   const line = t => `<div class="xs muted edit-info">${t}</div>`;
   if (linked === store.uid) return line('This phone');
   if (!isAllowed(id)) return '';
-  return line(linked ? `On their phone · <button class="linkish" data-reset-phone="${esc(id)}">Reset phone</button>` : 'Hasn\'t opened the game on their phone yet');
+  return line(linked ? `On their phone<button class="linkish" data-reset-phone="${esc(id)}">Reset phone</button>` : 'Hasn\'t opened the game on their phone yet');
 }
 function editChip(id) {
   if (!ownerView() || access.allowAll === true || access.claims?.[id] === store.uid) return '';

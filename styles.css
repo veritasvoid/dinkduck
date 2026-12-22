@@ -384,8 +384,8 @@ nav.tabs .glide { border-radius: 28px; }
 
 /* ---------- Roster (regulars) on the setup screen ---------- */
 .links { display: flex; gap: 4px; }
-.links button { font-size: 13px; font-weight: 700; color: var(--red); padding: 8px 10px; border-radius: 14px; }
-.links button:active { box-shadow: var(--press-sm); }
+.links button { font-size: 14px; min-height: 40px; padding: 0 16px; }
+.sec-h:has(.links) { align-items: center; }
 .roster .plist li { padding: 0; }
 .roster .plist li > .nm { padding-left: 16px; }
 .pick { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 8px 16px; text-align: left; }
@@ -428,7 +428,7 @@ li:not(.in) .pick .nm { color: var(--muted); }
 
 /* Organizer: who can edit */
 .plist .can-edit { min-height: 36px; padding: 0 14px; font-size: 13px; white-space: nowrap; }
-.linkish { background: none; border: 0; padding: 0; font: inherit; font-weight: 700; color: var(--red); text-decoration: underline; cursor: pointer; }
+.linkish { display: flex; min-height: 36px; padding: 0 14px; margin: 6px 0 4px; font-size: 13px; }
 .plist .edit-info { white-space: normal; font-weight: 500; margin-top: 2px; }
 .plist li:has(.edit-info) { padding-top: 8px; padding-bottom: 8px; }
 .allow-row { padding: 16px 18px 16px 20px; }
@@ -438,9 +438,19 @@ li:not(.in) .pick .nm { color: var(--muted); }
 /* ---------- My groups ---------- */
 /* Before a game (Who's here, a group's page) the tabs step aside, so there's nothing to tap by mistake. */
 body.focus nav.tabs { display: none; }
-.topbar { display: flex; justify-content: space-between; align-items: center; margin: 0 -12px 4px; }
-.back { min-height: 48px; padding: 0 12px; font-size: 17px; font-weight: 700; color: var(--red); border-radius: 24px; }
-.back:active { box-shadow: var(--press-sm); }
+.topbar { display: flex; justify-content: space-between; align-items: center; margin: 0 0 12px; }
+/* Back, Edit, Change, Clear and friends: raised pills, so anything you can tap looks like a button */
+.back, .linkbtn, .links button, .linkish, .rm {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none;
+  background: var(--paper); box-shadow: var(--raise-sm); border-radius: 999px; font-weight: 700; color: var(--red);
+  transition: box-shadow 0.12s ease;
+}
+.back:active, .linkbtn:active, .links button:active, .linkish:active, .rm:active { box-shadow: var(--press-sm); }
+.back { min-height: 48px; padding: 0 20px; font-size: 16px; color: var(--ink); }
+.back svg, .linkbtn svg { flex: none; }
+.back svg { width: 18px; height: 18px; margin-left: -6px; fill: none; stroke: var(--acc); stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
+.sheet-h .x { flex: none; background: var(--paper); box-shadow: var(--raise-sm); color: var(--ink); }
+.sheet-h .x:active { box-shadow: var(--press-sm); }
 .hero.tight { padding-top: 4px; }
 .grp { display: flex; align-items: center; gap: 16px; width: 100%; text-align: left; padding: 20px 20px 20px 24px; transition: transform 0.15s ease, box-shadow 0.15s ease; }
 .grp:active { transform: scale(0.99); box-shadow: var(--press); }
@@ -457,12 +467,11 @@ body.focus nav.tabs { display: none; }
 .sum { padding: 4px 20px; }
 .sum-row { display: flex; align-items: center; gap: 12px; min-height: 64px; }
 .sum-row + .sum-row { border-top: 1px solid var(--line); }
-.sum-k { width: 92px; flex: none; color: var(--muted); font-size: 15px; font-weight: 600; }
+.sum-k { width: 48px; flex: none; color: var(--muted); font-size: 15px; font-weight: 600; }
 .sum-v { flex: 1; min-width: 0; font-weight: 700; font-size: 17px; }
 .sum-in { flex: 1; min-width: 0; min-height: 48px; border: 0; border-radius: 16px; background: var(--paper); box-shadow: var(--press-sm); padding: 0 14px; font-size: 17px; font-weight: 700; color: var(--ink); outline: none; }
 .sum-in:focus { box-shadow: var(--press-sm), 0 0 0 2px var(--acc); }
-.linkbtn { min-height: 44px; padding: 0 10px; margin-right: -10px; font-weight: 700; font-size: 15px; color: var(--red); border-radius: 14px; }
-.linkbtn:active { box-shadow: var(--press-sm); }
+.linkbtn { min-height: 44px; padding: 0 18px; font-size: 15px; }
 .place-pick { padding: 16px 0 20px; border-top: 1px solid var(--line); }
 .here-list li[hidden] { display: none; }
 .here-list .pick { min-height: 68px; }
@@ -475,8 +484,7 @@ body.focus nav.tabs { display: none; }
 .startbar .btn { min-height: 62px; font-size: 19px; }
 .startbar p { text-align: center; margin: 8px 0 0; font-size: 14px; }
 .chip.big { min-height: 52px; padding: 0 20px; font-size: 17px; }
-.rm { min-height: 44px; padding: 0 12px; margin-right: -8px; font-weight: 700; font-size: 15px; color: var(--red); border-radius: 14px; }
-.rm:active { box-shadow: var(--press-sm); }
+.rm { min-height: 40px; padding: 0 16px; margin-right: -4px; font-size: 14px; }
 .grp-list .nm { font-size: 18px; }
 .sw-row { margin: 18px 4px 20px; }
 .sw-row .b { white-space: normal; line-height: 1.35; }
@@ -557,7 +565,7 @@ body.nogame nav.tabs { display: none; }
 .gcard-empty { gap: 6px; }
 .row .ic { width: 42px; height: 42px; flex: none; border-radius: 14px; display: grid; place-items: center; box-shadow: var(--press-sm); color: var(--muted); }
 .row .ic svg, .shared-link svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-.shared-link { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin: 20px 0 0; color: var(--muted); font-size: 14px; }
+.shared-link { width: 100%; min-height: 52px; gap: 8px; margin: 20px 0 0; color: var(--ink); }
 .rows { overflow: hidden; padding: 4px 0; }
 .row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 68px; padding: 10px 16px 10px 20px; text-align: left; }
 .row + .row { border-top: 1px solid var(--line); }
@@ -577,7 +585,7 @@ body.nogame nav.tabs { display: none; }
 .home-chip { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; min-width: 40px; justify-content: center; padding: 0 10px; border-radius: 999px; font-size: 13px; font-weight: 700; color: var(--muted); box-shadow: var(--raise-sm); }
 .home-chip svg, .home-link svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .home-chip.on { color: var(--red); box-shadow: var(--press-sm); }
-.home-link { display: inline-flex; align-items: center; gap: 6px; margin: 8px 0 0 -6px; padding: 0 6px; font-size: 14px; }
+.home-link { max-width: 100%; margin: 14px 0 0; padding: 6px 16px; font-size: 14px; text-align: left; }
 
 /* Sitting out: a warm tint so the names stand out from the court cards */
 .chip.sit { background: color-mix(in srgb, var(--mustard) 38%, var(--paper)); color: var(--ink); }
