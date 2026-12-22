@@ -2,6 +2,7 @@ import { planRounds } from './scheduler.js?v=13';
 import { createStore, savedUid } from './store.js?v=15';
 import * as push from './push.js?v=15';
 import './motion.js?v=2';
+import { patch, enter, melt, refade, isCalm } from './smooth.js?v=1';
 
 // ---------- Constants ----------
 const TZ = 'America/Phoenix';
@@ -306,13 +307,22 @@ let alertBusy = false;
 // switches light/dark on its own, otherwise it goes dark from sunset to sunrise.
 let theme = window.ddTheme?.choice() || 'auto';
 function applyTheme() { window.ddTheme?.apply(theme); }
-function setTheme(t) { theme = t; try { localStorage.setItem(THEME_KEY, t); } catch {} applyTheme(); }
+// The same, melting from one to the other when it's a change you'd see.
+function meltTheme(also = () => {}) {
+  const dark = document.documentElement.dataset.theme === 'dark';
+  if (!window.ddTheme || ddTheme.isDark(theme) === dark) { applyTheme(); also(); } else melt(() => { applyTheme(); also(); });
+}
+function setTheme(t) { theme = t; try { localStorage.setItem(THEME_KEY, t); } catch {} meltTheme(renderSheet); }
 // Small, Normal or Large text, also per phone and set in theme.js before the first paint.
 let textSize = window.ddTheme?.textSize() || 'normal';
-function setTextSize(t) { textSize = t; try { localStorage.setItem(TEXT_KEY, t); } catch {} window.ddTheme?.applyText(t); }
-window.ddTheme?.darkQuery.addEventListener?.('change', applyTheme);
+function setTextSize(t) {
+  if (t === textSize) return;
+  textSize = t; try { localStorage.setItem(TEXT_KEY, t); } catch {}
+  refade([$('#sheet .wrap'), $('#view')], () => { window.ddTheme?.applyText(t); renderSheet(); });
+}
+window.ddTheme?.darkQuery.addEventListener?.('change', () => meltTheme());
 // Re-check every minute and when the app comes back to the screen, so it flips at sunset while open.
-setInterval(applyTheme, 60000);
+setInterval(() => meltTheme(), 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) applyTheme(); });
 applyTheme();
 function autoHint() {
@@ -551,7 +561,6 @@ function computeBadges(rows, played) {
 // ---------- Rendering ----------
 let shownView = null; // the screen last drawn, see render()
 let shownHtml = null; // and exactly what was drawn, so an update that changes nothing visible costs nothing
-const FREE_TEXT = ['add-name', 'grp-add', 'late-name']; // boxes whose text isn't saved until Add is tapped
 const typing = () => { const el = document.activeElement; return !!el && (el.tagName === 'INPUT' || el.tagName === 'SELECT') && $('#view').contains(el); };
 
 // While a finger is down, updates from other phones wait. Redrawing would swap out the button being pressed
@@ -571,6 +580,11 @@ document.body.addEventListener('touchstart', () => {}, { passive: true });
 document.addEventListener('dblclick', e => { if (!e.target.closest('input, select')) e.preventDefault(); }, { passive: false });
 
 let shownChip = null;
+// How deep a screen is, so going in slides one way and coming back the other. The tabs count from left to right.
+const depth = () => (screen ? { start: 1, plan: 1, here: 2, setup: 2, group: screen.from === 'here' ? 3 : 2 }[screen.kind] : { home: 0, live: 11, standings: 12, players: 13 }[tab]);
+let shownDepth = 0;
+let slides = true;        // off for one draw when the phone has already shown its own back animation
+let returnTo = 0;         // how far down to be on the next screen, when coming back to one
 function render(force = false) {
   if (!force && (pressing || typing() || spinning.size)) { pendingRender = true; return; }
   pendingRender = false;
@@ -588,19 +602,21 @@ function render(force = false) {
   document.body.classList.toggle('focus', !!screen);
   document.body.classList.toggle('home', (!screen && tab === 'home') || screen?.kind === 'start');
   document.body.classList.toggle('nogame', !gameId);
-  // Cards pop in when you arrive on a screen, not each time it's redrawn (a switch flipped, a score saved).
+  // A screen slides in when you arrive on it. After that only what changed is touched (smooth.js).
   const view = [gameId, screen?.kind, screen?.gid || screen?.id, tab].join('|');
   const same = view === shownView;
   const html = screen ? ({ start: viewStart, here: viewHere, group: viewGroup, setup: viewSetup, plan: viewPlan })[screen.kind]()
     : ({ home: viewHome, live: viewLive, standings: viewStandings, players: viewPlayers })[tab]();
   if (!same || html !== shownHtml) {
-    const kept = same ? FREE_TEXT.map(id => [id, document.getElementById(id)?.value]).filter(([, t]) => t) : [];
-    v.classList.toggle('still', same);
-    v.innerHTML = html;
+    if (same) patch(v, html);
+    else if (shownView === null) patch(v, html, { move: false }); // the app has just opened: the logo is already up, so it stays
+    else {
+      enter(v, html, slides ? (depth() >= shownDepth ? 1 : -1) : 0, returnTo);
+      returnTo = 0;
+    }
     placeWheels();
-    for (const [id, text] of kept) { const el = document.getElementById(id); if (el) el.value = text; }
   }
-  shownView = view; shownHtml = html;
+  shownView = view; shownHtml = html; shownDepth = depth();
   ddLines.show(); // the line under the name (lines.js)
   ddSun.show(); // the sun over the logo (sun.js)
   // Don't redraw a sheet while something is being typed in it.
@@ -636,10 +652,10 @@ function gameCard(g, ri, gi, big = true) {
     ? `${by ? `<span class="by">${by}</span>` : ''}<span class="pill final">✓ Final</span>`
     : '<span class="tap">Tap to enter score</span>';
   return `
-  <button class="card game pop ${done ? 'done' : ''}" data-score="${ri}:${gi}" aria-label="Court ${g.court} score">
+  <button class="card game ${done ? 'done' : ''}" data-score="${ri}:${gi}" data-k="g${ri}:${gi}" aria-label="Court ${g.court} score">
     <div class="game-h"><span class="caps">Court ${g.court}</span><span class="game-m">${status}</span></div>
-    <div class="team ${aWin ? 'win' : ''}"><span class="swatch"></span><div class="names">${teamNames(g.a)}</div><div class="pts">${done ? g.score.a : '–'}</div></div>
-    <div class="team tb ${bWin ? 'win' : ''}"><span class="swatch"></span><div class="names">${teamNames(g.b)}</div><div class="pts">${done ? g.score.b : '–'}</div></div>
+    <div class="team ${aWin ? 'win' : ''}"><span class="swatch"></span><div class="names">${teamNames(g.a)}</div><div class="pts" data-k="${done ? g.score.a : ''}">${done ? g.score.a : '–'}</div></div>
+    <div class="team tb ${bWin ? 'win' : ''}"><span class="swatch"></span><div class="names">${teamNames(g.b)}</div><div class="pts" data-k="${done ? g.score.b : ''}">${done ? g.score.b : '–'}</div></div>
   </button>`;
 }
 
@@ -738,11 +754,11 @@ const homeHero = () => HOME_HERO.replace('<div class="hero-btns"></div>', () => 
 // and any coming up. Your groups are on the Start a game page.
 function viewHome() {
   const list = todaysGames().sort((a, b) => (b.id === gameId) - (a.id === gameId));
-  const live = list.length ? `<section class="home-live">
+  const live = list.length ? `<section class="home-live" data-k="live">
     <div class="sec-h"><span class="caps live-h"><i class="dot on"></i>Live now</span></div>
     <div class="card rows">${list.map(liveRow).join('')}</div></section>` : '';
   const plans = plannedGames();
-  const soon = plans.length ? `<section class="home-live">
+  const soon = plans.length ? `<section class="home-live" data-k="soon">
     <div class="sec-h"><span class="caps">Coming up</span></div>
     <div class="card rows">${plans.map(planRow).join('')}</div></section>` : '';
   return `
@@ -851,7 +867,7 @@ function viewGroup() {
     <label class="caps" for="grp-add">Players · ${n}</label>
     <form class="field" data-form="group-add"><input id="grp-add" name="n" placeholder="${n ? 'Add a name' : 'Add a name (or paste a list)'}" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button class="btn green" type="submit">Add</button></form>
     ${groupHint ? `<p class="hint warn" role="alert">${esc(groupHint)}</p>` : ''}
-    ${n ? `<div class="card grp-list" style="margin-top:12px"><ul class="plist">${[...g.players].sort((a, b) => a.name.localeCompare(b.name)).map(p => `<li><span class="nm">${esc(p.name)}</span><button class="rm" data-grm="${esc(p.name)}" aria-label="Remove ${esc(p.name)} from the group">Remove</button></li>`).join('')}</ul></div>`
+    ${n ? `<div class="card grp-list" style="margin-top:12px"><ul class="plist">${[...g.players].sort((a, b) => a.name.localeCompare(b.name)).map(p => `<li data-k="${esc(normName(p.name))}"><span class="nm">${esc(p.name)}</span><button class="rm" data-grm="${esc(p.name)}" aria-label="Remove ${esc(p.name)} from the group">Remove</button></li>`).join('')}</ul></div>`
       : '<p class="xs muted" style="margin:8px 4px 0">Add everyone who ever plays with this crew. On game day you just tick who showed up.</p>'}
   </section>
   <section class="stack">
@@ -895,9 +911,9 @@ function viewLive() {
   ${roundTools()}
   ${myLine}
   <section class="courts-now">${r.games.map((g, gi) => gameCard(g, ci, gi)).join('')}</section>
-  ${r.byes.length ? `<section><div class="sec-h"><span class="caps">Sitting out</span></div><div class="chips">${r.byes.map(p => `<span class="chip sit">${nm(p)}</span>`).join('')}</div></section>` : ''}
-  ${upcoming ? `<section><div class="sec-h"><span class="caps">Coming up</span><span class="xs muted">Changes if someone joins or leaves</span></div><div class="stack">${upcoming}</div></section>` : ''}
-  ${done ? `<section><div class="sec-h"><span class="caps">Finished</span><span class="xs muted">Tap a game to fix its score</span></div><div class="stack">${done}</div></section>` : ''}
+  ${r.byes.length ? `<section data-k="sit"><div class="sec-h"><span class="caps">Sitting out</span></div><div class="chips">${r.byes.map(p => `<span class="chip sit" data-k="${ci}:${esc(p)}">${nm(p)}</span>`).join('')}</div></section>` : ''}
+  ${upcoming ? `<section data-k="next"><div class="sec-h"><span class="caps">Coming up</span><span class="xs muted">Changes if someone joins or leaves</span></div><div class="stack">${upcoming}</div></section>` : ''}
+  ${done ? `<section data-k="past"><div class="sec-h"><span class="caps">Finished</span><span class="xs muted">Tap a game to fix its score</span></div><div class="stack">${done}</div></section>` : ''}
   ${endBtn}`;
 }
 
@@ -917,7 +933,7 @@ function roundTools() {
 // Compact round card used for upcoming and finished rounds.
 function roundCard(r, ri, kind) {
   return `
-    <div class="card round ${kind}">
+    <div class="card round ${kind}" data-k="${kind}${ri}">
       <div class="round-h"><span class="b">Round ${ri + 1}</span>${r.byes.length ? `<span class="xs muted">Sitting out: <b>${r.byes.map(nm).join(', ')}</b></span>` : ''}</div>
       ${r.games.map((g, gi) => {
         const done = isScored(g);
@@ -953,7 +969,7 @@ function viewStandings() {
   return `
   <section>
     <div class="caps" style="margin:0 4px 12px">Top of the day</div>
-    <div class="podium pop">${[1, 0, 2].map(i => rows[i] && rows[i].gp ? podiumSpot(rows[i], i + 1) : '<div></div>').join('')}</div>
+    <div class="podium">${[1, 0, 2].map(i => rows[i] && rows[i].gp ? podiumSpot(rows[i], i + 1) : '<div></div>').join('')}</div>
   </section>
   <section class="hl">
     ${streak && streak.best > 1 ? `<div class="card"><div class="caps">Hot streak</div><div class="lg b" style="margin-top:8px">${esc(name(streak.id))}</div><div class="xs muted">${streak.best} wins in a row</div></div>` : ''}
@@ -963,7 +979,7 @@ function viewStandings() {
   ${badges.length ? `<section>
     <div class="sec-h"><span class="caps">Badges</span><span class="xs muted">${badges.length} earned today</span></div>
     <div class="badges">${badges.map(b => `
-      <div class="card badge t-${b.tone} pop">
+      <div class="card badge t-${b.tone}" data-k="${b.id}">
         <div class="medal" aria-hidden="true">${b.icon}</div>
         <div class="bd">
           <div class="b">${esc(b.name)}</div>
@@ -1024,8 +1040,8 @@ function whenField() {
       <button class="when-day ${later && !day ? 'need' : ''}" data-act="cal" aria-expanded="${!!calMonth}">${CAL}<span>${!later ? 'Now' : day ? dayLabel(day) : 'Pick a day'}</span></button>
       ${later ? `<button class="when-time ${draft.hour ? '' : 'need'}" data-act="time" aria-expanded="${timeOpen}">${CLOCK}<span id="when-time">${draft.hour ? timeLabel(draftTime()) : 'Pick a time'}</span></button>` : ''}
     </div>
-    ${calMonth ? `<div class="card drop">${calendar(calMonth)}${later && !draft.planId ? '<button class="linkbtn drop-end" data-act="when-now">Play now instead</button>' : ''}</div>` : ''}
-    ${timeOpen ? `<div class="card drop"><div class="wheels">${Object.entries(WHEELS).map(([k, w]) => `<div class="wheel" data-wheel="${k}" role="spinbutton" tabindex="0" aria-label="${w.label}">${Array(w.laps).fill(w.items.map(x => `<div>${x}</div>`).join('')).join('')}</div>`).join('')}</div><div class="drop-btns"><button class="linkbtn" data-act="time">Done</button>${draft.planId ? '' : '<button class="linkbtn" data-act="when-now">Play now</button>'}</div></div>` : ''}
+    ${calMonth ? `<div class="card drop" data-k="cal">${calendar(calMonth)}${later && !draft.planId ? '<button class="linkbtn drop-end" data-act="when-now">Play now instead</button>' : ''}</div>` : ''}
+    ${timeOpen ? `<div class="card drop" data-k="time"><div class="wheels">${Object.entries(WHEELS).map(([k, w]) => `<div class="wheel" data-wheel="${k}" role="spinbutton" tabindex="0" aria-label="${w.label}">${Array(w.laps).fill(w.items.map(x => `<div>${x}</div>`).join('')).join('')}</div>`).join('')}</div><div class="drop-btns"><button class="linkbtn" data-act="time">Done</button>${draft.planId ? '' : '<button class="linkbtn" data-act="when-now">Play now</button>'}</div></div>` : ''}
   </section>`;
 }
 // The time wheel: three columns that scroll and settle on a value. Hours and minutes repeat enough times to feel
@@ -1071,7 +1087,7 @@ document.addEventListener('scroll', e => {
     if (pendingRender) render();
   }, 200));
 }, { capture: true, passive: true });
-const spinTo = (el, row) => el.scrollTo({ top: row * ROW, behavior: 'smooth' });
+const spinTo = (el, row) => el.scrollTo({ top: row * ROW, behavior: isCalm() ? 'auto' : 'smooth' });
 // A month to pick a day from, Sunday first. Days that have passed or are too far ahead can't be tapped.
 function calendar(month) {
   const t = today(), max = addDays(t, PLAN_AHEAD), first = `${month}-01`;
@@ -1144,7 +1160,7 @@ function viewSetup() {
       ${n ? '<span class="links"><button data-act="none-in">Clear</button></span>' : ''}</div>
     <form class="field" data-form="draft-add"><input id="add-name" name="n" placeholder="${n ? 'Add another name' : 'Add a name (or paste a list)'}" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button class="btn green" type="submit">Add</button></form>
     ${addHint ? `<p class="hint warn" role="alert">${esc(dupeMsg(addHint))}</p>` : ''}
-    ${n ? `<div class="card" style="margin-top:12px"><ul class="plist">${draft.names.map((p, i) => `<li><span class="num">${i + 1}</span><span class="nm">${esc(p)}</span><button class="x" data-del="${i}" aria-label="Remove ${esc(p)}">✕</button></li>`).join('')}</ul></div>`
+    ${n ? `<div class="card" style="margin-top:12px"><ul class="plist">${draft.names.map((p, i) => `<li data-k="${esc(normName(p))}"><span class="num">${i + 1}</span><span class="nm">${esc(p)}</span><button class="x" data-del="${i}" aria-label="Remove ${esc(p)}">✕</button></li>`).join('')}</ul></div>`
       : '<p class="xs muted" style="margin:8px 4px 0">Type everyone who\'s playing. Names stay with this game only and aren\'t saved for next time.</p>'}
   </section>
   <div class="startbar"><div class="wrap">
@@ -1220,7 +1236,7 @@ function viewPlayers() {
   <section>
     <div class="card"><ul class="plist">${ids.map((id, i) => {
       const p = S.players[id], r = byId[id] || { gp: 0, sits: 0 };
-      return `<li class="${p.active ? '' : 'gone'}"><span class="num">${i + 1}</span><span class="nm">${esc(p.name)}<div class="xs muted" style="font-weight:500">${r.gp} played · ${r.sits} sat</div></span>
+      return `<li class="${p.active ? '' : 'gone'}" data-k="${id}"><span class="num">${i + 1}</span><span class="nm">${esc(p.name)}<div class="xs muted" style="font-weight:500">${r.gp} played · ${r.sits} sat</div></span>
         ${org ? `<button class="toggle ${p.active ? '' : 'off'}" data-toggle="${id}">${p.active ? 'Here' : 'Left'}</button>` : `<span class="xs muted">${p.active ? 'Here' : 'Left'}</span>`}</li>`;
     }).join('')}</ul></div>
     ${org ? '<p class="xs muted" style="margin:8px 4px 0">Tap “Here” when someone leaves early. The round on court stays, and later rounds are re-planned.</p>' : ''}
@@ -1284,16 +1300,36 @@ const scoreNoteHtml = (note, forcing) => (note === HALF ? `<p class="xs muted" s
 function refreshScoreMeta() {
   const { a, b, force } = sheetState;
   const problem = scoreNote(a, b);
-  $('#score-problem').innerHTML = scoreNoteHtml(problem, force);
+  settle(() => { $('#score-problem').innerHTML = scoreNoteHtml(problem, force); });
   const btn = $('#save-score');
   btn.disabled = a == null || b == null;
   btn.textContent = force && problem ? 'Save anyway' : 'Save score';
 }
 
-function openSheet(state) { sheetState = state; renderSheet(); const sh = $('#sheet'), sc = $('#scrim'); sh.hidden = sc.hidden = false; requestAnimationFrame(() => { sh.classList.add('show'); if (sheetState) { sh.classList.add('show'); sc.classList.add('show'); } }); trackBack(); }
-function closeSheet() { sheetState = null; const sh = $('#sheet'), sc = $('#scrim'); sh.classList.remove('show'); sc.classList.remove('show'); setTimeout(() => { if (!sheetState) { sh.hidden = sc.hidden = true; sh.innerHTML = ''; } }, 270); if (pendingRender) render(); }
+function openSheet(state) {
+  sheetState = state; renderSheet();
+  if (!sheetState) return; // what it was about is gone
+  const sh = $('#sheet'), sc = $('#scrim');
+  sh.hidden = sc.hidden = false;
+  // The phone has to have seen it closed first, or it snaps open instead of sliding.
+  getComputedStyle(sh).transform; getComputedStyle(sc).backgroundColor;
+  sh.classList.add('show'); sc.classList.add('show');
+  trackBack();
+}
+function closeSheet() {
+  sheetState = null;
+  const sh = $('#sheet'), sc = $('#scrim');
+  if (sh.contains(document.activeElement)) document.activeElement.blur(); // the keyboard leaves with the sheet, not after it
+  settling?.cancel();
+  sh.classList.remove('show'); sc.classList.remove('show');
+  setTimeout(() => { if (!sheetState) { sh.hidden = sc.hidden = true; sh.innerHTML = ''; } }, 320);
+  if (pendingRender) render();
+}
 // Take the dimming away the moment it has faded, not when the sheet is done sliding, so the strip behind the clock clears with the page.
 $('#scrim').addEventListener('transitionend', () => { if (!sheetState) $('#scrim').hidden = true; });
+// Put the cursor in a box straight from the tap, or iPhones won't bring up the keyboard. The sheet is still on its way
+// up, so the page mustn't scroll to where the box is right now.
+const typeIn = sel => $(sel)?.focus({ preventScroll: true });
 
 // The day's results, copied out so they can still be shown after the game is gone.
 function recapOf(s) {
@@ -1306,7 +1342,8 @@ const recapHtml = r => `<div class="card recap"><ol>${r.rows.map((x, i) => `<li>
 // Swipe a sheet down to close it. Only when it's scrolled to the top, so long sheets still scroll.
 (function swipeToClose() {
   const sh = $('#sheet');
-  let from = null, dy = 0, dragging = false, last = null;
+  const sc = $('#scrim');
+  let from = null, dy = 0, dragging = false, last = null, tall = 1;
   sh.addEventListener('touchstart', e => {
     from = e.touches.length === 1 && sh.scrollTop <= 0 && !e.target.closest('input, select, .recap ol') ? e.touches[0] : null;
     dy = 0; dragging = false; last = null;
@@ -1317,21 +1354,22 @@ const recapHtml = r => `<div class="card recap"><ol>${r.rows.map((x, i) => `<li>
     if (!dragging) {
       if (Math.abs(y) < 8 && Math.abs(t.clientX - from.clientX) < 8) return;
       if (y <= 0 || Math.abs(t.clientX - from.clientX) > y) { from = null; return; }
-      dragging = true; sh.classList.add('dragging');
+      dragging = true; settling?.cancel(); tall = sh.offsetHeight; sh.classList.add('dragging'); sc.classList.add('dragging');
     }
     e.preventDefault(); // the page and the sheet stay put while it follows the finger
     const now = performance.now();
     last = { y, now, v: last ? (y - last.y) / Math.max(1, now - last.now) : 0 };
     dy = Math.max(0, y);
     sh.style.transform = `translateY(${dy}px)`;
+    sc.style.backgroundColor = `rgba(21, 23, 26, ${(0.4 * Math.max(0, 1 - dy / tall)).toFixed(3)})`; // the page brightens as the sheet goes
   }, { passive: false });
   const end = e => {
     from = null;
     if (!dragging) return;
     dragging = false;
     const flick = last && last.v > 0.5 && performance.now() - last.now < 80;
-    sh.getBoundingClientRect(); // so it carries on from where the finger left it
-    sh.classList.remove('dragging'); sh.style.transform = '';
+    sh.getBoundingClientRect(); getComputedStyle(sc).backgroundColor; // so it carries on from where the finger left it
+    sh.classList.remove('dragging'); sc.classList.remove('dragging'); sh.style.transform = sc.style.backgroundColor = '';
     if (e.type === 'touchend' && (dy > 110 || flick)) closeSheet();
   };
   sh.addEventListener('touchend', end); sh.addEventListener('touchcancel', end);
@@ -1341,7 +1379,11 @@ const recapHtml = r => `<div class="card recap"><ol>${r.rows.map((x, i) => `<li>
 // One extra history entry is kept while there's somewhere to go back to.
 const canGoBack = () => !!sheetState || !!screen || tab !== 'home';
 function trackBack() { if (booted && canGoBack() && !history.state?.dd) history.pushState({ dd: 1 }, ''); }
-window.addEventListener('popstate', () => {
+window.addEventListener('popstate', e => {
+  slides = !e.hasUAVisualTransition;
+  try { stepBack(); } finally { slides = true; }
+});
+function stepBack() {
   setUrlGame(gameId);
   if (!booted || history.state?.dd) return;
   if (sheetState) closeSheet();
@@ -1349,9 +1391,33 @@ window.addEventListener('popstate', () => {
   else if (tab !== 'home') { tab = 'home'; window.scrollTo(0, 0); render(true); }
   else return history.back();
   trackBack();
-});
+}
+
+// Put a sheet's contents on the page. The same sheet redrawn changes only what's different. Another sheet in its
+// place fades over, and either way the panel glides to its new height.
+let shownSheet = null;
+function drawSheet(html) {
+  const sh = $('#sheet'), { type } = sheetState;
+  settle(() => {
+    if (sh.firstChild && shownSheet === type) return patch(sh, html);
+    sh.innerHTML = html; sh.scrollTop = 0; shownSheet = type;
+    if (isOpen() && !isCalm()) sh.firstElementChild.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' });
+  });
+}
+const isOpen = () => $('#sheet').classList.contains('show');
+let settling = null;
+function settle(change) {
+  const sh = $('#sheet'), was = sh.offsetHeight;
+  change();
+  const by = sh.offsetHeight - was;
+  // Not while it's still sliding open or under a finger.
+  if (!by || !isOpen() || isCalm() || sh.classList.contains('dragging') || sh.getAnimations().some(a => a !== settling)) return;
+  settling = sh.animate([{ transform: `translateY(${Math.max(-SHEET_FOOT, by)}px)` }, { transform: 'none' }], { duration: 240, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+}
+const SHEET_FOOT = 240; // px of ground drawn below the sheet, matches .sheet in styles.css
 
 function renderSheet() {
+  if (!sheetState) return;
   const sh = $('#sheet');
   if (sheetState.type === 'score') {
     const { ri, gi } = sheetState;
@@ -1363,7 +1429,7 @@ function renderSheet() {
     const forcing = sheetState.force;
     // Keep focus/caret if the user is typing in a score box.
     const focused = document.activeElement?.dataset?.side;
-    sh.innerHTML = `
+    drawSheet(`
     <div class="wrap">
       <div class="grab"></div>
       <div class="sheet-h"><div><div class="caps">Round ${ri + 1} · Court ${g.court}</div><div class="lg b" style="margin-top:4px">${isScored(g) ? 'Edit score' : g.skipped ? 'Skipped game' : 'Enter score'}</div></div><button class="x" data-act="close" aria-label="Close">✕</button></div>
@@ -1374,33 +1440,33 @@ function renderSheet() {
         </div>`).join('')}
       </div>
       <div id="score-problem">${scoreNoteHtml(problem, forcing)}</div>
-      <div class="stack" style="margin-top:24px">
+      <div class="stack" style="margin-top:8px">
         <button class="btn" id="save-score" data-act="save-score" ${a == null || b == null ? 'disabled' : ''}>${forcing && problem ? 'Save anyway' : 'Save score'}</button>
         ${isScored(g) ? `<button class="btn plain" data-act="clear-score">Clear this score</button>${g.score.at ? `<p class="xs muted" style="text-align:center;margin:0">Last saved at ${clock(g.score.at)}</p>` : ''}`
     : g.skipped ? '<button class="btn plain" data-act="unskip">Play this game after all</button>'
     : '<button class="btn plain" data-act="skip-game">Skip this game</button><p class="xs muted" style="text-align:center;margin:0">For a game that can\'t be finished. It won\'t count for anyone.</p>'}
       </div>
-    </div>`;
+    </div>`);
     if (focused) { const el = sh.querySelector(`input[data-side="${focused}"]`); if (el) { el.focus(); const v = el.value; el.setSelectionRange(v.length, v.length); } }
   } else if (sheetState.type === 'confirm-left') {
     const p = S?.players?.[sheetState.pid];
     if (!p) return closeSheet();
-    sh.innerHTML = `<div class="wrap"><div class="grab"></div>
+    drawSheet(`<div class="wrap"><div class="grab"></div>
       <div class="lg b">Is ${esc(p.name)} leaving?</div>
       <p class="muted">Rounds that haven't started are re-planned without them. Their results stay in the standings.</p>
       <div class="stack">
         <button class="btn" data-act="left-yes">Yes, mark as left</button>
         <button class="btn plain" data-act="close">No, still here</button>
-      </div></div>`;
+      </div></div>`);
   } else if (sheetState.type === 'recap') {
-    sh.innerHTML = `<div class="wrap"><div class="grab"></div>
+    drawSheet(`<div class="wrap"><div class="grab"></div>
       <div class="sheet-h"><div><div class="caps">${esc(sheetState.recap.title)}</div><div class="lg b" style="margin-top:4px">That's a wrap</div></div><button class="x" data-act="close" aria-label="Close">✕</button></div>
       ${recapHtml(sheetState.recap)}
-      <button class="btn" data-act="close">Done</button></div>`;
+      <button class="btn" data-act="close">Done</button></div>`);
   } else if (sheetState.type === 'newp') {
     const g = findGroup(screen?.gid);
     if (!g) return closeSheet();
-    sh.innerHTML = `<div class="wrap"><div class="grab"></div>
+    drawSheet(`<div class="wrap"><div class="grab"></div>
       <div class="sheet-h"><div class="lg b">Someone new</div><button class="x" data-act="close" aria-label="Close">✕</button></div>
       <form data-form="newp">
         <label class="caps" for="newp-name">Their name</label>
@@ -1408,9 +1474,9 @@ function renderSheet() {
         ${sheetState.dupe ? `<p class="hint warn" role="alert">There's already a ${esc(sheetState.dupe)} in ${esc(g.name)}. If this is someone else, add a last initial, like “${esc(sheetState.dupe)} B”.</p>` : ''}
         <div class="set-h sw-row"><span class="b">Keep them in ${esc(g.name)} for next time</span><button type="button" class="toggle sw ${sheetState.keep ? '' : 'off'}" data-act="newp-keep" aria-pressed="${sheetState.keep}" aria-label="Keep them in the group"></button></div>
         <button class="btn" type="submit">Add and tick</button>
-      </form></div>`;
+      </form></div>`);
   } else if (sheetState.type === 'paste') {
-    sh.innerHTML = `<div class="wrap"><div class="grab"></div>
+    drawSheet(`<div class="wrap"><div class="grab"></div>
       <div class="sheet-h"><div class="lg b">Add a group</div><button class="x" data-act="close" aria-label="Close">✕</button></div>
       <p class="muted" style="margin-top:0">Did someone send you a group link? Copy it (press and hold the link, then Copy) and paste it here.</p>
       <form data-form="paste" class="stack">
@@ -1418,11 +1484,11 @@ function renderSheet() {
         ${sheetState.bad ? '<p class="hint warn" role="alert">That doesn\'t look like a group link. Ask them to send it again.</p>' : ''}
         ${navigator.clipboard?.readText ? '<button class="btn plain" type="button" data-act="paste-read">Paste from clipboard</button>' : ''}
         <button class="btn" type="submit">Add group</button>
-      </form></div>`;
+      </form></div>`);
   } else if (sheetState.type === 'import') {
     const g = sheetState.group, have = findGroup(g.id) || groups.find(x => sameName(x.name, g.name));
     const fresh = have ? g.players.filter(p => !inGroup(have, p.name)).length : 0;
-    sh.innerHTML = `<div class="wrap"><div class="grab"></div>
+    drawSheet(`<div class="wrap"><div class="grab"></div>
       <div class="caps">Group from a link</div>
       <div class="lg b" style="margin-top:4px">${esc(g.name)}</div>
       <p class="muted">${g.players.length} player${g.players.length === 1 ? '' : 's'}${g.place ? ` · ${esc(g.place)}` : ''} · ${g.courts} court${g.courts === 1 ? '' : 's'}</p>
@@ -1430,28 +1496,28 @@ function renderSheet() {
       <div class="stack" style="margin-top:16px">
         <button class="btn" data-act="import-yes">${have ? 'Update my group' : 'Add to this phone'}</button>
         <button class="btn plain" data-act="close">No thanks</button>
-      </div></div>`;
+      </div></div>`);
   } else if (sheetState.type === 'confirm-group-del') {
     const g = findGroup(sheetState.gid);
     if (!g) return closeSheet();
-    sh.innerHTML = `<div class="wrap"><div class="grab"></div>
+    drawSheet(`<div class="wrap"><div class="grab"></div>
       <div class="lg b">Delete ${esc(g.name || 'this group')}?</div>
       <p class="muted">Its ${g.players.length} name${g.players.length === 1 ? '' : 's'} are removed from this phone. Games already running aren't affected.</p>
       <div class="stack">
         <button class="btn" data-act="group-del-yes">Delete group</button>
         <button class="btn plain" data-act="close">Keep it</button>
-      </div></div>`;
+      </div></div>`);
   } else if (sheetState.type === 'locked') {
-    sh.innerHTML = `<div class="wrap"><div class="grab"></div>
+    drawSheet(`<div class="wrap"><div class="grab"></div>
       <div class="sheet-h"><div><div class="lg b">Watching only</div></div><button class="x" data-act="close" aria-label="Close">✕</button></div>
       <p class="muted" style="margin-top:0">${esc(lockedReason())}</p>
-      <div class="stack">${me ? '' : '<button class="btn" data-act="who">Pick your name</button>'}<button class="btn plain" data-act="close">OK</button></div></div>`;
+      <div class="stack">${me ? '' : '<button class="btn" data-act="who">Pick your name</button>'}<button class="btn plain" data-act="close">OK</button></div></div>`);
   } else if (sheetState.type === 'options') {
     if (!S || !canManage()) return closeSheet();
     const ci = currentIndex(S.rounds), org = isOrganizer();
     const ids = Object.entries(S.players).sort((a, b) => a[1].order - b[1].order).map(([id]) => id);
     const focused = document.activeElement?.id === 'game-rename';
-    sh.innerHTML = `<div class="wrap"><div class="grab"></div>
+    drawSheet(`<div class="wrap"><div class="grab"></div>
       <div class="sheet-h"><div><div class="caps">${esc(fullTitle(S))}</div><div class="lg b" style="margin-top:4px">Game options</div></div><button class="x" data-act="close" aria-label="Close">✕</button></div>
       ${org ? `<section class="set">
         <label class="caps" for="game-rename">Game name</label>
@@ -1461,7 +1527,7 @@ function renderSheet() {
         <div class="card pad">${allowAllSwitch()}
           <p class="xs muted" style="margin:8px 0 0">${access.allowAll === true ? 'Every player can enter scores and change the lineup from their own phone.' : 'Or let just the players who run things edit.'} People not in the game can only watch. Only your phone can end or restart the game.</p>
         </div>
-        ${access.allowAll === true ? '' : `<div class="card" style="margin-top:12px"><ul class="plist">${ids.map(id => `<li><span class="nm">${esc(name(id))}${editInfo(id)}</span>${editChip(id)}</li>`).join('')}</ul></div>`}
+        ${access.allowAll === true ? '' : `<div class="card" style="margin-top:12px"><ul class="plist">${ids.map(id => `<li data-k="${id}"><span class="nm">${esc(name(id))}${editInfo(id)}</span>${editChip(id)}</li>`).join('')}</ul></div>`}
       </section>` : ''}
       <section class="set">
         <label class="caps">Courts</label>
@@ -1472,11 +1538,11 @@ function renderSheet() {
         ${S.rounds[ci] && !S.rounds[ci].games.some(isScored) && anyScore(S.rounds) ? `<button class="btn plain" data-act="reshuffle-current">Reshuffle round ${ci + 1} too</button>` : ''}
         ${org ? '<button class="btn soft" data-act="end">End day / reset game</button>' : ''}
         <p class="xs muted" style="margin:0 4px">Everything clears on its own at midnight (Arizona time).</p>
-      </section></div>`;
+      </section></div>`);
     if (focused) { const el = $('#game-rename'); if (el) { el.focus(); const v = el.value; el.setSelectionRange(v.length, v.length); } }
   } else if (sheetState.type === 'confirm-end') {
     const recap = recapOf(S);
-    sh.innerHTML = `<div class="wrap"><div class="grab"></div>
+    drawSheet(`<div class="wrap"><div class="grab"></div>
       <div class="sheet-h"><div class="lg b">End the day?</div><button class="x" data-act="close" aria-label="Close">✕</button></div>
       ${recap ? `<div class="caps" style="margin:0 4px 10px">Final standings</div>${recapHtml(recap)}` : ''}
       <p class="muted" style="margin-top:0">Ending clears the game for everyone and can't be undone.${recap ? ' Everyone with it open sees these standings one last time.' : ''}</p>
@@ -1484,29 +1550,29 @@ function renderSheet() {
         <button class="btn danger" data-act="end-yes">End the day</button>
         <button class="btn plain" data-act="restart">Start over with the same players</button>
         <button class="btn plain" data-act="close">Keep playing</button>
-      </div></div>`;
+      </div></div>`);
   } else if (sheetState.type === 'confirm-cancel') {
     const g = planById(sheetState.id);
     if (!g) return closeSheet();
-    sh.innerHTML = `<div class="wrap"><div class="grab"></div>
+    drawSheet(`<div class="wrap"><div class="grab"></div>
       <div class="lg b">Cancel ${esc(gameTitle(g))}?</div>
       <p class="muted">It was set for ${esc(whenText(g).replace(/^To/, 'to'))}. It's removed for everyone, and nobody is told, so let your players know.</p>
       <div class="stack">
         <button class="btn danger" data-act="plan-cancel-yes">Cancel the game</button>
         <button class="btn plain" data-act="close">Keep it</button>
-      </div></div>`;
+      </div></div>`);
   } else if (sheetState.type === 'place-new') {
-    sh.innerHTML = `<div class="wrap"><div class="grab"></div>
+    drawSheet(`<div class="wrap"><div class="grab"></div>
       <div class="sheet-h"><div class="lg b">Add a place</div><button class="x" data-act="close" aria-label="Close">✕</button></div>
       <p class="muted">It's saved to your places on this phone, so next time it's in the list.</p>
-      <form class="field" data-form="place-new"><input id="place-new-name" name="c" maxlength="${COURT_MAX}" placeholder="Like “Riverside Park”" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button class="btn green" type="submit">Add</button></form></div>`;
+      <form class="field" data-form="place-new"><input id="place-new-name" name="c" maxlength="${COURT_MAX}" placeholder="Like “Riverside Park”" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button class="btn green" type="submit">Add</button></form></div>`);
   } else if (sheetState.type === 'alerts') {
-    sh.innerHTML = `<div class="wrap"><div class="grab"></div>
+    drawSheet(`<div class="wrap"><div class="grab"></div>
       <div class="sheet-h"><div class="lg b">${alertStatus === 'on' ? 'Alerts are on' : 'Round alerts'}</div><button class="x" data-act="close" aria-label="Close">✕</button></div>
-      <div class="set" id="alerts">${alertsBlock()}</div></div>`;
+      <div class="set" id="alerts">${alertsBlock()}</div></div>`);
   } else if (sheetState.type === 'me') {
     const editing = !me || sheetState.editName;
-    sh.innerHTML = `<div class="wrap"><div class="grab"></div>
+    drawSheet(`<div class="wrap"><div class="grab"></div>
       <div class="sheet-h"><div><div class="caps">This phone</div><div class="lg b" style="margin-top:4px">You &amp; your settings</div></div><button class="x" data-act="close" aria-label="Close">✕</button></div>
       <section class="set">
         <div class="set-h"><span class="b">Your name</span><span class="xs muted">Highlights your games${push.enabled() && push.supported() ? ' and picks your alerts' : ''}</span></div>
@@ -1523,7 +1589,7 @@ function renderSheet() {
         <div class="set-h"><span class="b">Appearance</span></div>
         <div class="seg">${[['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => `<button data-theme="${v}" class="${theme === v ? 'on' : ''}">${l}</button>`).join('')}</div>
         ${theme === 'auto' ? `<p class="xs muted" style="margin-top:8px">${autoHint()}</p>` : ''}
-      </section></div>`;
+      </section></div>`);
   }
 }
 
@@ -1546,7 +1612,7 @@ function renderNameHits(typed) {
 
 // ---------- My places (in settings) ----------
 function placesBlock() {
-  const list = courts.length ? `<div class="card roster"><ul class="plist">${courts.map((c, i) => `<li>
+  const list = courts.length ? `<div class="card roster"><ul class="plist">${courts.map((c, i) => `<li data-k="${esc(normName(c))}">
       <input class="court-name" data-court-rename="${i}" value="${esc(c)}" maxlength="${COURT_MAX}" aria-label="Rename ${esc(c)}" autocomplete="off" autocapitalize="words" enterkeyhint="done">
       ${homeChip(c, i)}
       <button class="x danger" data-court-del="${i}" aria-label="Remove ${esc(c)}">✕</button></li>`).join('')}</ul></div>` : '';
@@ -1560,7 +1626,7 @@ function homeChip(c, i) {
   const on = sameName(c, homePlace());
   return `<button class="home-chip ${on ? 'on' : ''}" data-home-court="${i}" aria-pressed="${on}" aria-label="${on ? `${esc(c)} is your home court` : `Make ${esc(c)} your home court`}">${HOUSE}${on ? 'Home' : ''}</button>`;
 }
-function renderPlaces() { const el = sheetState?.type === 'me' && $('#places'); if (el) el.innerHTML = placesBlock(); }
+function renderPlaces() { const el = sheetState?.type === 'me' && $('#places'); if (el) settle(() => patch(el, placesBlock())); }
 
 // ---------- Alerts ----------
 const BELL = '<path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>';
@@ -1578,7 +1644,7 @@ async function refreshAlerts() {
   if (!push.enabled()) alertStatus = 'unsupported';
   else try { alertStatus = await push.status(); } catch { alertStatus = 'unsupported'; }
   renderBell();
-  if (sheetState?.type === 'alerts') { const el = $('#alerts'); if (el) el.innerHTML = alertsBlock(); }
+  if (sheetState?.type === 'alerts') { const el = $('#alerts'); if (el) settle(() => patch(el, alertsBlock())); }
 }
 async function runAlert(fn) {
   if (alertBusy) return;
@@ -1625,7 +1691,7 @@ function alertsBlock() {
 }
 
 // ---------- Actions ----------
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 1800); }
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), Math.max(1800, msg.length * 55)); }
 
 const NO_SIGNAL = 'No signal yet. Keep the app open and this will send on its own.';
 const SAVE_FAILED = 'Could not save. Check your connection.';
@@ -1751,17 +1817,19 @@ document.addEventListener('click', e => {
   if (wheel) { const row = [...wheel.children].indexOf(e.target); if (row !== -1) spinTo(wheel, row); return; }
   // A tap anywhere else closes the calendar or the wheel.
   const dropOut = (calMonth || timeOpen) && !e.target.closest('.when');
-  if (dropOut) closeDrops();
+  if (dropOut) { closeDrops(); if (t) setTimeout(render); } // whatever was tapped, the drop-down goes
   if (!t) { if (e.target.id === 'scrim') closeSheet(); else if (dropOut && !typing()) render(true); return; }
   const d = t.dataset;
-  if (d.tab) { tab = d.tab; lateHint = null; screen = null; window.scrollTo(0, 0); render(true); return; }
+  if (d.tab) {
+    if (d.tab === tab && !screen) return window.scrollTo({ top: 0, behavior: isCalm() ? 'auto' : 'smooth' }); // already here: back to the top
+    tab = d.tab; lateHint = null; screen = null; window.scrollTo(0, 0); render(true); return; }
   if (d.nudgeKeep) { try { localStorage.setItem(NUDGE_KEY, d.nudgeKeep); } catch {} return render(true); }
   if (d.useName) { draft.name = d.useName; shownHtml = null; return render(true); }
   if (d.month) { calMonth = d.month; return render(true); }
   if (d.day) { draft.when = 'later'; draft.day = d.day; closeDrops(); return render(true); }
   if (d.plan) { screen = { kind: 'plan', id: d.plan }; tab = 'home'; window.scrollTo(0, 0); return render(true); }
   if (d.groupStart) return openHere(d.groupStart);
-  if (d.groupEdit) { screen = { kind: 'group', gid: d.groupEdit, from: screen?.kind === 'here' ? 'here' : null }; groupHint = null; window.scrollTo(0, 0); return render(true); }
+  if (d.groupEdit) { hereAt = window.scrollY; screen = { kind: 'group', gid: d.groupEdit, from: screen?.kind === 'here' ? 'here' : null }; groupHint = null; window.scrollTo(0, 0); return render(true); }
   if (d.pick) {
     const i = draft.names.findIndex(x => sameName(x, d.pick));
     if (i === -1) draft.names.push(d.pick); else draft.names.splice(i, 1);
@@ -1821,8 +1889,8 @@ document.addEventListener('click', e => {
     return store.update(`access/${gameId}`, { [`claims/${pid}`]: null, ...(uid ? { [`phones/${uid}`]: null, [`blocked/${uid}`]: true } : {}) })
       .then(() => toast(`Unlinked. The next phone that picks ${name(pid)} gets it.`)).catch(() => toast('Could not save. Check your connection.'));
   }
-  if (d.textSize) { setTextSize(d.textSize); renderSheet(); return; }
-  if (d.theme) { setTheme(d.theme); renderSheet(); return; }
+  if (d.textSize) return setTextSize(d.textSize);
+  if (d.theme) return setTheme(d.theme);
   if (d.open) { openGame(d.open); tab = 'live'; window.scrollTo(0, 0); return render(true); }
   if (d.score) {
     const [ri, gi] = d.score.split(':').map(Number);
@@ -1856,7 +1924,7 @@ document.addEventListener('click', e => {
       groups.push(g); saveGroups();
       screen = { kind: 'group', gid: g.id, isNew: true, from: screen?.kind === 'start' ? 'start' : null, later: screen?.later }; groupHint = null;
       window.scrollTo(0, 0); render(true);
-      setTimeout(() => $('#grp-name')?.focus(), 50);
+      typeIn('#grp-name');
       return;
     }
     case 'group-share': return shareGroup(findGroup(screen?.gid));
@@ -1875,7 +1943,7 @@ document.addEventListener('click', e => {
     case 'place-toggle': placeOpen = !placeOpen; return render(true);
     case 'newp': {
       openSheet({ type: 'newp', keep: true, value: '' });
-      setTimeout(() => $('#newp-name')?.focus(), 80);
+      typeIn('#newp-name');
       return;
     }
     case 'newp-keep': {
@@ -1928,7 +1996,7 @@ document.addEventListener('click', e => {
       if (open && d.act === 'cal') calMonth = (draft.when === 'later' && draft.day ? draftDay() : today()).slice(0, 7);
       if (open && d.act === 'time') { timeOpen = true; if (!draft.hour) Object.assign(draft, { hour: 6, min: '00', pm: true }); } // the wheel starts at 6:00 PM
       render(true);
-      return $('.drop')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      return $('.drop')?.scrollIntoView({ behavior: isCalm() ? 'auto' : 'smooth', block: 'nearest' });
     }
     case 'when-now': Object.assign(draft, { when: 'now', day: '', hour: 0, min: '' }); closeDrops(); return render(true);
     case 'plan-edit': return editPlan(screen?.id, 'later');
@@ -1979,12 +2047,13 @@ function tidyGroup(g) {
   if (!g.name && !g.players.length) { groups = groups.filter(x => x !== g); saveGroups(); return; }
   if (!g.name) { g.name = cleanCourt(g.place) || 'My group'; saveGroups(); }
 }
+let hereAt = 0; // how far down Who's here was when a group was opened from it
 function goBack() {
   document.activeElement?.blur?.();
   if (screen?.kind === 'group') {
     const g = findGroup(screen.gid);
     tidyGroup(g);
-    if (screen.from === 'here' && findGroup(screen.gid)) { screen = { kind: 'here', gid: screen.gid }; return render(true); }
+    if (screen.from === 'here' && findGroup(screen.gid)) { screen = { kind: 'here', gid: screen.gid }; returnTo = hereAt; return render(true); }
   }
   // Who's here, a one-off game and a new group all start from the Start a game page, so Back returns there.
   // Changing a scheduled game goes back to that game.
@@ -2171,7 +2240,7 @@ document.addEventListener('change', e => {
       const g = kind === 'group' ? findGroup(screen?.gid) : null;
       e.target.value = kind === 'group' ? (g?.place || '') : draft.location;
       openSheet({ type: 'place-new', for: kind });
-      setTimeout(() => $('#place-new-name')?.focus(), 80);
+      typeIn('#place-new-name');
       return;
     }
     setPlace(kind, v);
@@ -2247,7 +2316,8 @@ document.addEventListener('submit', e => {
     if (courtIndex(n) !== -1) { toast(`${courts[courtIndex(n)]} is already on the list`); return; }
     addPlace(n);
     renderPlaces(); render();
-    $('#add-court')?.focus();
+    const box = $('#add-court');
+    if (box) { box.value = ''; box.focus(); }
   } else if (kind === 'me') {
     if (raw.trim()) { setMe(raw); push.refresh(store, me, gameId); claimSelf(); closeSheet(); render(true); }
   } else if (kind === 'late-add') {

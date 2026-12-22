@@ -19,7 +19,10 @@
   // Put the current line on the page, touching it only when it has changed.
   function show() {
     var el = document.querySelector('.dedication'), text = line();
-    if (el && el.textContent !== text) el.textContent = text;
+    if (!el || el.textContent === text) return;
+    var changing = !!el.textContent && el.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.textContent = text;
+    if (changing) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500, easing: 'ease-out' });
   }
   setInterval(show, 10000);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) show(); });

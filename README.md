@@ -65,6 +65,7 @@ The line under the name on the home screen changes every 15 minutes; edit the li
 
 Plain static files, no build step. `scheduler.js` is the rotation logic, `app.js` the screens,
 `planner.js` runs it in the background so the screen never freezes,
+`smooth.js` screens sliding in, lists gliding to their new places and light melting into dark,
 `motion.js` the button animations (tab and switch highlights that glide, on/off knobs that stretch),
 `fonts/` Inter and Bricolage Grotesque (Open Font License), `store.js` the sync layer and anonymous sign-in, `push.js` the alerts on the phone, `config.js` the Firebase and push settings.
 `vendor/firebase.js` is Firebase 13.5.1 (app, database, auth) bundled with esbuild.

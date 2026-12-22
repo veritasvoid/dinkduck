@@ -12,6 +12,7 @@
 :root[data-text="large"] { --ts: 1.18; }
 
 :root {
+  color-scheme: light; /* so the keyboard and pickers match when the phone itself is dark */
   --paper: #e6e4e0;      /* the ground every surface is cut from */
   --card: #e6e4e0;       /* cards are the ground, raised */
   --cream: #dad7d2;      /* a shade under the ground: wells and fills */
@@ -75,6 +76,11 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--paper); }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; } /* phones turned sideways would enlarge some of the text */
+/* Holding a finger on a button or the logo shouldn't select its text or offer to save the picture */
+button, .home-hero, .top, .tabs, .grab { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+/* Screens slide in sideways a little; this keeps that from widening the page */
+main { overflow-x: clip; }
 body {
   min-height: 100dvh;
   font-size: calc(16px * var(--ts));
@@ -136,6 +142,7 @@ section + section { margin-top: 32px; }
 /* Round hero */
 .hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding: 12px 4px 20px; }
 .live { display: inline-flex; align-items: center; gap: 8px; color: var(--red); }
+.hero > .muted { flex: none; }
 .hero .live { padding: 6px 14px; border-radius: 999px; box-shadow: var(--press-sm); }
 /* The ripple only scales and fades, which costs the phone next to nothing */
 .live i { position: relative; width: 8px; height: 8px; border-radius: 50%; background: var(--acc); }
@@ -147,7 +154,7 @@ section + section { margin-top: 32px; }
 .progress b.now { width: 26px; background: var(--acc); box-shadow: none; }
 
 /* Court / game card: kept short, so two courts fit on one phone screen */
-.game { overflow: hidden; width: 100%; text-align: left; display: block; padding: 2px 0 6px; transition: transform 0.15s ease, box-shadow 0.15s ease; }
+.game { overflow: hidden; width: 100%; text-align: left; display: block; padding: 2px 0 6px; }
 .game:active { transform: scale(0.99); box-shadow: var(--press); }
 .game-h { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 18px 4px; }
 .game-h .caps { flex: none; font-size: calc(15px * var(--ts)); color: var(--ink); }
@@ -188,7 +195,6 @@ button.chip:active { box-shadow: var(--press-sm); }
   min-height: 56px; padding: 0 24px; border-radius: 28px;
   background: var(--acc); color: var(--on-acc); font-weight: 800; font-size: calc(17px * var(--ts)); width: 100%;
   box-shadow: 5px 5px 12px var(--lo), -5px -5px 12px var(--hi);
-  transition: transform 0.12s ease, box-shadow 0.12s ease;
 }
 .btn:active { transform: scale(0.98); box-shadow: inset 3px 3px 7px rgba(0, 0, 0, 0.25); }
 .btn.green { background: var(--acc); }
@@ -231,6 +237,7 @@ label.caps { display: block; margin: 0 4px 10px; }
 .x { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 22px; color: var(--muted); }
 .x:active { box-shadow: var(--press-sm); }
 .court-name { flex: 1; min-width: 0; min-height: 44px; border: 0; background: transparent; font: inherit; font-weight: 700; color: var(--ink); outline: none; border-radius: 14px; padding: 0 10px; margin-left: 8px; }
+.court-name, .field input { text-overflow: ellipsis; }
 .court-name:focus { box-shadow: var(--press-sm); }
 
 /* Here / Left pills */
@@ -268,11 +275,12 @@ label.caps { display: block; margin: 0 4px 10px; }
 .mvp .caps { color: var(--red); }
 .mvp .muted { color: var(--muted); }
 .mvp-stats { display: flex; gap: 24px; margin-top: 16px; }
+/* A long name gives way so the numbers always stay whole */
 .table { width: 100%; border-collapse: collapse; }
 .table th { text-align: right; font-size: max(12px, calc(13px * var(--ts))); color: var(--muted); font-weight: 700; padding: 16px 8px 8px; }
 .table th:nth-child(2) { text-align: left; }
 .table td { white-space: nowrap; padding: 12px 8px; border-top: 1px solid var(--line); text-align: right; }
-.table td:nth-child(2) { text-align: left; font-weight: 700; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.table td:nth-child(2) { text-align: left; font-weight: 700; width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .table td:first-child, .table th:first-child { padding-left: 18px; text-align: left; width: 32px; color: var(--muted); }
 .table td:last-child, .table th:last-child { padding-right: 18px; }
 .table tr.me td { background: color-mix(in srgb, var(--acc) 12%, transparent); }
@@ -307,7 +315,7 @@ nav.tabs {
   padding: 14px 0 calc(12px + var(--safe-b));
 }
 nav.tabs .wrap { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 6px; border-radius: 34px; background: var(--paper); box-shadow: var(--press); max-width: 440px; margin: 0 auto; width: calc(100% - 32px); }
-nav.tabs button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 56px; border-radius: 28px; font-size: max(12px, calc(13px * var(--ts))); font-weight: 700; color: var(--muted); }
+nav.tabs button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 56px; border-radius: 28px; font-size: max(12px, min(calc(13px * var(--ts)), 3.35vw)); font-weight: 700; color: var(--muted); }
 nav.tabs button svg { width: 22px; height: 22px; }
 nav.tabs button.on { color: var(--ink); background: var(--paper); box-shadow: var(--raise-sm); }
 nav.tabs button.on svg { color: var(--acc); }
@@ -324,18 +332,18 @@ nav.tabs .glide { border-radius: 28px; }
 /* Bottom sheet */
 /* The dimming fades its color, not its opacity. iPhones tint the strip behind the clock with this layer's background
    color and ignore its opacity, so an opacity fade left that strip gray after the page had cleared. */
-.scrim { position: fixed; inset: 0; background-color: rgba(21, 23, 26, 0); z-index: 40; transition: background-color 0.2s; }
+.scrim { position: fixed; inset: 0; background-color: rgba(21, 23, 26, 0); z-index: 40; transition: background-color 0.24s; }
 .scrim.show { background-color: rgba(21, 23, 26, 0.4); }
 .sheet {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
-  background: var(--paper); border-radius: 32px 32px 0 0; box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.18);
+  background: var(--paper); border-radius: 32px 32px 0 0; box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.18), 0 240px 0 0 var(--paper); /* the second is ground below the screen's edge, seen while the sheet changes height */
   padding: 12px 0 calc(24px + var(--safe-b));
-  transform: translateY(100%); transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transform: translateY(100%); transition: transform 0.28s cubic-bezier(0.32, 0.72, 0, 1);
   max-height: 92dvh; overflow-y: auto; overscroll-behavior: contain;
 }
-.sheet.dragging { transition: none; }
+.sheet.dragging, .scrim.dragging { transition: none; }
 .scrim { touch-action: none; }
-.sheet.show { transform: none; }
+.sheet.show { transform: none; transition-duration: 0.36s; }
 .grab { width: 44px; height: 6px; border-radius: 3px; box-shadow: var(--press-sm); margin: 0 auto 18px; }
 .sheet-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
 
@@ -359,10 +367,52 @@ nav.tabs .glide { border-radius: 28px; }
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
-@keyframes pop { 0% { transform: scale(0.96); opacity: 0; } 100% { transform: none; opacity: 1; } }
-.pop { animation: pop 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); }
-.still .pop { animation: none; }
-@media (prefers-reduced-motion: reduce) { .pop, .live i::after { animation: none; } }
+/* Room for the note under the scores, so the + and - never move from under a finger when it comes and goes */
+#score-problem { display: flow-root; min-height: 62px; }
+
+/* ---------- Motion ---------- */
+/* Screens and lists move in smooth.js, tabs and switches in motion.js. These are the small changes: a tick filling in,
+   a button lighting up, a press. Short enough that nothing waits for them. */
+.game, .chip, .toggle, .home-chip, .row, .gcard, .mini, .x, .score-ctl button, .cal-nav, .cal-g button, .when-row button, .field input, .field select, .court-name {
+  transition: background-color 0.18s ease, color 0.18s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+.btn { transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.12s ease, transform 0.12s ease; }
+.pick .nm, .plist .nm, .dot, .team .pts { transition: color 0.18s ease, background-color 0.18s ease; }
+/* The header, tabs and Start button come in with their screen instead of blinking on */
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes rise { from { opacity: 0; transform: translateY(16px); } }
+header.top { animation: fade-in 0.22s ease-out; }
+nav.tabs { animation: rise 0.26s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.hero-btns { animation: fade-in 0.22s ease-out; }
+.podium .spot { animation: rise 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+.podium .p2 { animation-delay: 0.05s; }
+.podium .p1 { animation-delay: 0.1s; }
+/* Light to dark: the colors themselves change over a moment (melt in smooth.js), so everything drawn with them goes together. */
+@property --paper { syntax: '<color>'; inherits: true; initial-value: #e6e4e0; }
+@property --card { syntax: '<color>'; inherits: true; initial-value: #e6e4e0; }
+@property --cream { syntax: '<color>'; inherits: true; initial-value: #dad7d2; }
+@property --ink { syntax: '<color>'; inherits: true; initial-value: #15171a; }
+@property --taupe { syntax: '<color>'; inherits: true; initial-value: #3a3d42; }
+@property --muted { syntax: '<color>'; inherits: true; initial-value: #4f5359; }
+@property --acc { syntax: '<color>'; inherits: true; initial-value: #eb682e; }
+@property --on-acc { syntax: '<color>'; inherits: true; initial-value: #15171a; }
+@property --red { syntax: '<color>'; inherits: true; initial-value: #b3431a; }
+@property --red-dk { syntax: '<color>'; inherits: true; initial-value: #923614; }
+@property --green { syntax: '<color>'; inherits: true; initial-value: #2f7d4f; }
+@property --green-dk { syntax: '<color>'; inherits: true; initial-value: #256640; }
+@property --mustard { syntax: '<color>'; inherits: true; initial-value: #f0c95a; }
+@property --crown { syntax: '<color>'; inherits: true; initial-value: #c98d00; }
+@property --crown-edge { syntax: '<color>'; inherits: true; initial-value: #6b4a00; }
+@property --tan { syntax: '<color>'; inherits: true; initial-value: #5d6b78; }
+@property --tan-dk { syntax: '<color>'; inherits: true; initial-value: #4a5662; }
+@property --line { syntax: '<color>'; inherits: true; initial-value: rgba(21, 23, 26, 0.09); }
+@property --hi { syntax: '<color>'; inherits: true; initial-value: rgba(255, 255, 255, 0.95); }
+@property --lo { syntax: '<color>'; inherits: true; initial-value: rgba(150, 144, 136, 0.55); }
+:root { transition: --paper 0.26s, --card 0.26s, --cream 0.26s, --ink 0.26s, --taupe 0.26s, --muted 0.26s, --acc 0.26s, --on-acc 0.26s, --red 0.26s, --red-dk 0.26s, --green 0.26s, --green-dk 0.26s, --mustard 0.26s, --crown 0.26s, --crown-edge 0.26s, --tan 0.26s, --tan-dk 0.26s, --line 0.26s, --hi 0.26s, --lo 0.26s; }
+.melting *, .melting *::before, .melting *::after { transition: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition-duration: 0.01ms !important; transition-delay: 0s !important; }
+}
 
 .me-name { color: var(--red); }
 #me-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 150px; flex: none; padding: 0 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 44px; font-size: calc(14px * var(--ts)); }
@@ -383,10 +433,10 @@ nav.tabs .glide { border-radius: 28px; }
 .p3 .step { height: 72px; background: var(--acc); }
 
 /* ---------- Bell (round alerts on/off), beside the settings button ---------- */
-.bell { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 50%; color: var(--muted); background: var(--paper); box-shadow: var(--raise-sm); transition: box-shadow 0.15s, color 0.15s; }
+.bell { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 50%; color: var(--muted); background: var(--paper); box-shadow: var(--raise-sm); transition: box-shadow 0.15s, color 0.15s, opacity 0.2s, visibility 0.2s; }
 .bell svg { width: 20px; height: 20px; }
 .bell.on { color: var(--acc); }
-.bell.wait { visibility: hidden; }
+.bell.wait { visibility: hidden; opacity: 0; }
 .bell.unsupported { display: none; }
 .bell:active { box-shadow: var(--press-sm); }
 
@@ -416,8 +466,8 @@ nav.tabs .glide { border-radius: 28px; }
 .pick .nm { flex: 1; font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pick .num { width: auto; min-width: 24px; text-align: right; }
 .plist .meta { font-weight: 500; }
-.tick { width: 28px; height: 28px; flex: none; border-radius: 9px; box-shadow: var(--press-sm); display: grid; place-items: center; transition: background 0.12s, box-shadow 0.12s; }
-.tick svg { width: 16px; height: 16px; fill: none; stroke: #15171a; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; opacity: 0; transform: scale(0.6); transition: all 0.12s; }
+.tick { width: 28px; height: 28px; flex: none; border-radius: 9px; box-shadow: var(--press-sm); display: grid; place-items: center; transition: background-color 0.14s, box-shadow 0.14s; }
+.tick svg { width: 16px; height: 16px; fill: none; stroke: #15171a; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; opacity: 0; transform: scale(0.4); transition: opacity 0.14s, transform 0.24s cubic-bezier(0.3, 1.6, 0.5, 1); }
 li.in .tick { background: var(--acc); box-shadow: 2px 2px 5px var(--lo), -2px -2px 5px var(--hi); }
 li.in .tick svg { opacity: 1; transform: none; }
 li:not(.in) .pick .nm { color: var(--muted); }
@@ -492,7 +542,7 @@ body.focus nav.tabs { display: none; }
 .sum-row { display: flex; align-items: center; gap: 12px; min-height: 64px; }
 .sum-row + .sum-row { border-top: 1px solid var(--line); }
 .sum-k { width: 48px; flex: none; color: var(--muted); font-size: calc(15px * var(--ts)); font-weight: 600; }
-.sum-v { flex: 1; min-width: 0; font-weight: 700; font-size: calc(17px * var(--ts)); }
+.sum-v { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 700; font-size: calc(17px * var(--ts)); }
 .sum-in { flex: 1; min-width: 0; min-height: 48px; border: 0; border-radius: 16px; background: var(--paper); box-shadow: var(--press-sm); padding: 0 14px; font-size: max(16px, calc(17px * var(--ts))); font-weight: 700; color: var(--ink); outline: none; }
 .sum-in:focus { box-shadow: var(--press-sm), 0 0 0 2px var(--acc); }
 .linkbtn { min-height: 44px; padding: 0 18px; font-size: calc(15px * var(--ts)); }
@@ -617,6 +667,8 @@ body.nogame nav.tabs { display: none; }
 .row .t .xs { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .t .at { font-size: calc(15px * var(--ts)); font-weight: 700; color: var(--red); overflow-wrap: anywhere; }
 .home-live .row .t .xs { white-space: normal; }
+/* Two lines for a game's name: it's how people find it */
+.home-live .row .t .b { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.25; overflow-wrap: anywhere; }
 /* Parts with a dot between them. When one wraps to a new line its dot lands in the clipped strip on the left, so none is left hanging */
 .home-live .row .t .dots { display: flex; flex-wrap: wrap; margin-left: -0.8em; clip-path: inset(0 0 0 0.8em); }
 .dots > * { position: relative; padding-left: 0.8em; white-space: nowrap; }
@@ -686,6 +738,12 @@ body.nogame nav.tabs { display: none; }
 [data-text="large"] .score-ctl { gap: 5px; }
 [data-text="large"] .score-ctl button { width: 44px; height: 44px; }
 [data-text="large"] .score-ctl input { width: 60px; }
+/* Large text on a phone: the tag under a game goes below its name instead of squeezing it */
+@media (max-width: 460px) {
+  [data-text="large"] .home-live .row:has(.pill) { flex-wrap: wrap; }
+  [data-text="large"] .home-live .row:has(.pill) .t { flex: 1 1 60%; }
+  [data-text="large"] .home-live .row .pill { margin-left: auto; }
+}
 
 /* Small phones: the same trim at any text size, and Courts controls that stay on one row */
 @media (max-width: 374px) {
@@ -694,11 +752,23 @@ body.nogame nav.tabs { display: none; }
   .score-ctl button { width: 44px; height: 44px; }
   .score-ctl input { width: 56px; }
   [data-text="large"] .score-ctl input { width: 56px; }
+  [data-text="large"] .score-row { flex-wrap: wrap; }
+  [data-text="large"] .score-row .names { flex: 1 1 70%; }
+  [data-text="large"] .score-ctl { margin-left: auto; }
   .round-tools { gap: 10px 8px; }
   .round-tools .chip { padding: 0 11px; }
   .score-row .names div { font-size: calc(16px * var(--ts)); }
   .table td, .table th { padding-left: 5px; padding-right: 5px; }
-  .table td:nth-child(2) { width: 100%; max-width: 0; } /* the name gives way, the numbers stay whole */
+}
+
+@media (max-height: 600px) { .startbar p { display: none; } } /* the button itself says what's missing */
+/* A phone on its side is short, so the bars at the bottom get out of the way */
+@media (max-height: 480px) {
+  .startbar { padding-top: 16px; padding-bottom: calc(8px + var(--safe-b)); }
+  .startbar .btn { min-height: 48px; }
+  nav.tabs { padding: 8px 0 calc(6px + var(--safe-b)); }
+  nav.tabs button { flex-direction: row; gap: 5px; min-height: 44px; font-size: 12px; }
+  nav.tabs button svg { width: 18px; height: 18px; }
 }
 
 /* Final standings: in the End the day sheet, and shown to everyone once the game is over */
