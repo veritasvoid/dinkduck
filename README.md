@@ -3,9 +3,9 @@
 Popcorn-style pickleball round robin for the crew. Dedicated to anyone who has lost points to inanimate objects.
 The line under the name on the home screen changes every 15 minutes; edit the list in `lines.js`.
 
-- Home screen: the logo, one "Start a game" button and today's live games in a compact list. "Start a game"
+- Home screen: the logo, "Start a game", "Schedule one for later", today's live games and the ones coming up. "Start a game"
   opens a page with your groups (who's in each and when it last played), a one-off game, and a link to add a
-  shared group. Under that: your groups as quick-start chips (straight to Who's here).
+  shared group.
   A sun travels over the logo from sunrise to sunset with the light left and the sunset time beside it, and a moon
   takes over at night (`sun.js`). Its look goes by how high the real sun is (hazy red low down, gold, then white-hot with rays), and the moon shows its real phase, whichever theme is on.
   Times are worked out from the phone's time zone, no location needed. The alerts bell and settings sit either side of the logo.

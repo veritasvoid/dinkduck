@@ -695,7 +695,7 @@ function planRow(g) {
   const mineHere = me && Object.values(g.players).some(p => sameName(p.name, me));
   return `<button class="row" data-plan="${esc(g.id)}">
     <span class="ic">${CAL}</span>
-    <span class="t"><span class="b">${esc(gameTitle(g))}</span>${place ? `<span class="at">${esc(place)}</span>` : ''}<span class="xs muted"><b>${esc(whenText(g))}</b> · ${n}&nbsp;player${n === 1 ? '' : 's'}</span></span>
+    <span class="t"><span class="b">${esc(gameTitle(g))}</span>${place ? `<span class="at">${esc(place)}</span>` : ''}<span class="xs muted dots"><b>${esc(whenText(g))}</b><span>${n}&nbsp;player${n === 1 ? '' : 's'}</span></span></span>
     ${mineHere ? '<span class="pill green">You\'re in</span>' : `<span class="chev">${CHEVRON}</span>`}
   </button>`;
 }
@@ -734,8 +734,8 @@ const HOME_HERO = (() => { const el = document.querySelector('.home-hero').clone
 // The same block with its two buttons, one on each side of the logo: alerts, and settings with your name.
 const homeHero = () => HOME_HERO.replace('<div class="hero-btns"></div>', () => `<div class="hero-btns">${bellButton()}<button class="set-btn" data-act="who" aria-label="Settings">${GEAR}<span>${me ? esc(me) : 'Settings'}</span></button></div>`);
 
-// Home: the logo with the sun over it (sun.js), one Start a game button, then any games running today
-// and your groups as quick-start chips.
+// Home: the logo with the sun over it (sun.js), Start a game and Schedule buttons, then any games running today
+// and any coming up. Your groups are on the Start a game page.
 function viewHome() {
   const list = todaysGames().sort((a, b) => (b.id === gameId) - (a.id === gameId));
   const live = list.length ? `<section class="home-live">
@@ -745,18 +745,12 @@ function viewHome() {
   const soon = plans.length ? `<section class="home-live">
     <div class="sec-h"><span class="caps">Coming up</span></div>
     <div class="card rows">${plans.map(planRow).join('')}</div></section>` : '';
-  const quick = [...groups].sort((a, b) => groupLast(b).localeCompare(groupLast(a))).slice(0, 6);
-  const chips = quick.length ? `<section class="home-quick">
-    <div class="sec-h"><span class="caps">Quick start</span><span class="xs muted">Straight to who's here</span></div>
-    <div class="quick-chips">${quick.map(g => `<button class="chip quick" data-group-start="${esc(g.id)}">${PLAY}<span>${esc(g.name)}</span></button>`).join('')}</div>
-  </section>` : '';
   return `
   ${homeHero()}
   <button class="btn home-go" data-act="start-page">${PLAY}Start a game</button>
   <button class="linkbtn plan-link" data-act="schedule-page">${CAL}Schedule one for later</button>
   ${live}
-  ${soon}
-  ${chips}`;
+  ${soon}`;
 }
 
 // Start a game: your groups, a one-off game, and adding a group someone shared.
