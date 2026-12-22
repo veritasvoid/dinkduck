@@ -8,7 +8,7 @@ const PERFECT_9 = [[[[1,2],[3,4]],[[5,6],[7,8]]],[[[0,2],[6,8]],[[3,5],[4,7]]],[
 const key = (a, b) => (a < b ? a + '|' + b : b + '|' + a);
 
 function makeStats(history) {
-  const s = { partner: {}, opp: {}, games: {}, byes: {}, lastBye: {} };
+  const s = { partner: {}, opp: {}, games: {}, byes: {}, sat: {} }; // sat: round index -> who sat it out
   history.forEach((r, ri) => applyRound(s, r, ri));
   return s;
 }
@@ -23,11 +23,11 @@ function applyRound(s, r, ri) {
   }
   for (const p of r.byes || []) {
     s.byes[p] = (s.byes[p] || 0) + 1;
-    s.lastBye[p] = ri;
   }
+  s.sat[ri] = new Set(r.byes || []);
 }
 
-function unapplyRound(s, r) {
+function unapplyRound(s, r, ri) {
   for (const g of r.games) {
     s.partner[key(g.a[0], g.a[1])]--;
     s.partner[key(g.b[0], g.b[1])]--;
@@ -35,6 +35,7 @@ function unapplyRound(s, r) {
     for (const p of [...g.a, ...g.b]) s.games[p]--;
   }
   for (const p of r.byes) s.byes[p]--;
+  delete s.sat[ri];
 }
 
 function shuffle(arr, rnd) {
@@ -99,7 +100,18 @@ function sitterOptions(s, players, nSit, roundIndex, rnd, maxOptions, fixedSits 
 }
 
 function sitterOptionsFrom(s, players, nSit, roundIndex, rnd, maxOptions) {
-  const score = p => [-(s.games[p] || 0), s.byes[p] || 0, s.lastBye[p] === roundIndex - 1 ? 1 : 0];
+  const satLast = p => !!s.sat[roundIndex - 1]?.has(p);
+  // Exactly half sit each round (8 players on 1 court, 16 on 2): "never sit twice in a row" would lock
+  // everyone into the same two halves all day. When all are level, one or two from each half trade places.
+  if (roundIndex > 0 && players.length === 2 * nSit) {
+    const rested = players.filter(satLast), tired = players.filter(p => !satLast(p));
+    const level = players.every(p => (s.games[p] || 0) === (s.games[players[0]] || 0) && (s.byes[p] || 0) === (s.byes[players[0]] || 0));
+    if (level && rested.length === nSit) {
+      const trade = Math.max(1, Math.floor(nSit / 4));
+      return Array.from({ length: maxOptions }, () => [...shuffle(tired, rnd).slice(trade), ...shuffle(rested, rnd).slice(0, trade)]);
+    }
+  }
+  const score = p => [-(s.games[p] || 0), s.byes[p] || 0, satLast(p) ? 1 : 0];
   const cmp = (x, y) => { const a = score(x), b = score(y); for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] - b[i]; return 0; };
   const sorted = shuffle(players, rnd).sort(cmp);
   const boundary = sorted[nSit - 1];
@@ -196,8 +208,7 @@ export function planRounds({ players, courts, count, history = [], seed = Date.n
       cur.push(r);
       dfs(depth + 1, costSoFar + cand.c.total);
       cur.pop();
-      unapplyRound(s, r);
-      if (s.lastBye) for (const p of r.byes) if (s.lastBye[p] === ri) delete s.lastBye[p];
+      unapplyRound(s, r, ri);
       if (bestCost === 0) return;
       if (Date.now() > dfsEnd && best) return;
     }
@@ -227,10 +238,7 @@ export function planRounds({ players, courts, count, history = [], seed = Date.n
       applyRound(s, r, ri);
       trial.push(r);
     }
-    for (let d = trial.length - 1; d >= 0; d--) {
-      unapplyRound(s, trial[d]);
-      for (const p of trial[d].byes) if (s.lastBye[p] === history.length + d) delete s.lastBye[p];
-    }
+    for (let d = trial.length - 1; d >= 0; d--) unapplyRound(s, trial[d], history.length + d);
     if (trial.length === count && cost < bestCost) { bestCost = cost; best = trial; }
   }
   return best;

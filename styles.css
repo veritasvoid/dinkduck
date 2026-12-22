@@ -1,5 +1,10 @@
 /* Dink&Duck — soft look: surfaces that rise out of, or press into, one calm ground.
    One accent, sampled from the orange in the logo. Light is warm grey, dark is charcoal. */
+/* Fonts live with the app (both are free under the Open Font License), so a weak signal can't hold up the first screen. */
+@font-face { font-family: Inter; font-weight: 400 800; font-display: swap; src: url(fonts/inter-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: Inter; font-weight: 400 800; font-display: swap; src: url(fonts/inter.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Bricolage Grotesque'; font-weight: 800; font-display: swap; src: url(fonts/bricolage.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+
 /* Text size, picked in settings and kept per phone (theme.js sets data-text before the first paint).
    Every text size below is its Normal size times --ts. Boxes you type in never go under 16px, or iPhones zoom in. */
 :root { --ts: 1; }
@@ -81,6 +86,8 @@ body {
 button, input { font: inherit; color: inherit; }
 input { font-size: max(16px, calc(16px * var(--ts))); }
 button { cursor: pointer; border: 0; background: none; padding: 0; }
+/* Quick taps on + and - shouldn't zoom the page */
+button, input, select, label { touch-action: manipulation; }
 button:focus-visible, input:focus-visible { outline: 2px solid var(--acc); outline-offset: 3px; }
 .wrap { max-width: 480px; margin: 0 auto; padding: 0 20px; }
 
@@ -129,8 +136,10 @@ section + section { margin-top: 32px; }
 .hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding: 12px 4px 20px; }
 .live { display: inline-flex; align-items: center; gap: 8px; color: var(--red); }
 .hero .live { padding: 6px 14px; border-radius: 999px; box-shadow: var(--press-sm); }
-.live i { width: 8px; height: 8px; border-radius: 50%; background: var(--acc); animation: pulse 1.6s infinite; }
-@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(235, 104, 46, 0.55); } 100% { box-shadow: 0 0 0 10px rgba(235, 104, 46, 0); } }
+/* The ripple only scales and fades, which costs the phone next to nothing */
+.live i { position: relative; width: 8px; height: 8px; border-radius: 50%; background: var(--acc); }
+.live i::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: var(--acc); animation: pulse 1.6s ease-out infinite; will-change: transform, opacity; }
+@keyframes pulse { 0% { transform: scale(1); opacity: 0.55; } 100% { transform: scale(3.4); opacity: 0; } }
 .progress { display: flex; align-items: center; gap: 8px; margin: 0 4px 24px; }
 .progress b { width: 8px; height: 8px; border-radius: 4px; box-shadow: var(--press-sm); }
 .progress b.done { background: var(--muted); opacity: 0.55; box-shadow: none; }
@@ -185,7 +194,8 @@ button.chip:active { box-shadow: var(--press-sm); }
 .btn.soft { background: var(--paper); color: var(--red); box-shadow: var(--raise-sm); }
 .btn.plain { background: var(--paper); color: var(--ink); box-shadow: var(--raise-sm); border: 0; }
 .btn.soft:active, .btn.plain:active { box-shadow: var(--press-sm); }
-.btn[disabled] { opacity: 0.45; pointer-events: none; }
+.btn[disabled] { background: color-mix(in srgb, var(--acc) 32%, var(--paper)); color: var(--muted); box-shadow: var(--raise-sm); pointer-events: none; }
+.btn.danger { background: #a5301a; color: #fff; }
 .btn.sm { min-height: 44px; font-size: calc(14px * var(--ts)); padding: 0 18px; width: auto; border-radius: 22px; }
 
 /* Segmented controls: a pressed-in track with the chosen option raised */
@@ -223,7 +233,7 @@ label.caps { display: block; margin: 0 4px 10px; }
 .court-name:focus { box-shadow: var(--press-sm); }
 
 /* Here / Left pills */
-.toggle { min-height: 36px; padding: 0 14px; border-radius: 999px; font-size: max(12px, calc(13px * var(--ts))); font-weight: 700; background: var(--paper); color: var(--green-dk); box-shadow: var(--raise-sm); }
+.toggle { min-height: 44px; padding: 0 14px; border-radius: 999px; font-size: max(12px, calc(13px * var(--ts))); font-weight: 700; background: var(--paper); color: var(--green-dk); box-shadow: var(--raise-sm); }
 .toggle.off { color: var(--muted); box-shadow: var(--press-sm); }
 /* The organizer's "Let everyone edit" switch: pressed-in track, orange knob when on */
 .toggle[data-allow-all], .toggle.sw {
@@ -235,6 +245,7 @@ label.caps { display: block; margin: 0 4px 10px; }
   background: var(--paper); box-shadow: 2px 2px 5px var(--lo), -1px -1px 3px var(--hi);
   transition: background 0.2s ease; /* the slide itself is in motion.js */
 }
+.toggle[data-allow-all]::before, .toggle.sw::before { content: ''; position: absolute; inset: -5px; } /* a bigger spot to tap */
 .toggle[data-allow-all]:not(.off)::after, .toggle.sw:not(.off)::after { transform: translateX(28px); background: var(--acc); }
 
 .stepper { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -305,6 +316,7 @@ nav.tabs button.on svg { color: var(--acc); }
 .gliding > button { position: relative; z-index: 1; transition: color 0.2s ease; }
 .seg.gliding > button.on, nav.tabs .gliding > button.on { background: transparent; box-shadow: none; }
 .glide { position: absolute; z-index: 0; pointer-events: none; border-radius: 18px; background: var(--paper); box-shadow: var(--raise-sm); }
+.glide { will-change: transform; }
 nav.tabs .glide { border-radius: 28px; }
 .seg.short .glide { border-radius: 14px; }
 
@@ -316,8 +328,10 @@ nav.tabs .glide { border-radius: 28px; }
   background: var(--paper); border-radius: 32px 32px 0 0; box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.18);
   padding: 12px 0 calc(24px + var(--safe-b));
   transform: translateY(100%); transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
-  max-height: 92dvh; overflow-y: auto;
+  max-height: 92dvh; overflow-y: auto; overscroll-behavior: contain;
 }
+.sheet.dragging { transition: none; }
+.scrim { touch-action: none; }
 .sheet.show { transform: none; }
 .grab { width: 44px; height: 6px; border-radius: 3px; box-shadow: var(--press-sm); margin: 0 auto 18px; }
 .sheet-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
@@ -336,15 +350,16 @@ nav.tabs .glide { border-radius: 28px; }
 
 .toast {
   position: fixed; left: 50%; top: calc(76px + var(--safe-t)); transform: translate(-50%, -16px);
-  background: var(--ink); color: var(--paper); padding: 12px 18px; border-radius: 999px; font-weight: 700; font-size: calc(14px * var(--ts));
-  opacity: 0; transition: all 0.2s; z-index: 60; pointer-events: none; white-space: nowrap;
+  background: var(--ink); color: var(--paper); padding: 12px 18px; border-radius: 22px; font-weight: 700; font-size: calc(14px * var(--ts));
+  opacity: 0; transition: opacity 0.2s, transform 0.2s; z-index: 60; pointer-events: none;
+  width: max-content; max-width: calc(100vw - 32px); text-align: center; text-wrap: balance;
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
 @keyframes pop { 0% { transform: scale(0.96); opacity: 0; } 100% { transform: none; opacity: 1; } }
 .pop { animation: pop 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .still .pop { animation: none; }
-@media (prefers-reduced-motion: reduce) { .pop, .live i { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .pop, .live i::after { animation: none; } }
 
 .me-name { color: var(--red); }
 #me-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 150px; flex: none; padding: 0 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 44px; font-size: calc(14px * var(--ts)); }
@@ -390,7 +405,7 @@ nav.tabs .glide { border-radius: 28px; }
 
 /* ---------- Roster (regulars) on the setup screen ---------- */
 .links { display: flex; gap: 4px; }
-.links button { font-size: calc(14px * var(--ts)); min-height: 40px; padding: 0 16px; }
+.links button { font-size: calc(14px * var(--ts)); min-height: 44px; padding: 0 16px; }
 .sec-h:has(.links) { align-items: center; }
 .roster .plist li { padding: 0; }
 .roster .plist li > .nm { padding-left: 16px; }
@@ -404,7 +419,7 @@ li.in .tick { background: var(--acc); box-shadow: 2px 2px 5px var(--lo), -2px -2
 li.in .tick svg { opacity: 1; transform: none; }
 li:not(.in) .pick .nm { color: var(--muted); }
 .x.danger { color: var(--red); }
-.chip.add { color: var(--green-dk); min-height: 40px; }
+.chip.add { color: var(--green-dk); min-height: 44px; }
 
 /* ---------- Badges ---------- */
 .badges { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
@@ -429,12 +444,12 @@ li:not(.in) .pick .nm { color: var(--muted); }
 .lg-names { margin-top: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lg-you { position: absolute; right: 20px; top: 56px; }
 .gamebar { display: flex; justify-content: space-between; gap: 12px; margin: 4px 0 12px; }
-.gamebar .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; color: var(--ink); }
+.gamebar .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: var(--ink); }
 .gamebar svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 
 /* Organizer: who can edit */
-.plist .can-edit { min-height: 36px; padding: 0 14px; font-size: max(12px, calc(13px * var(--ts))); white-space: nowrap; }
-.linkish { display: flex; min-height: 36px; padding: 0 14px; margin: 6px 0 4px; font-size: max(12px, calc(13px * var(--ts))); }
+.plist .can-edit { min-height: 44px; padding: 0 14px; font-size: max(12px, calc(13px * var(--ts))); white-space: nowrap; }
+.linkish { display: flex; min-height: 44px; padding: 0 14px; margin: 6px 0 4px; font-size: max(12px, calc(13px * var(--ts))); }
 .plist .edit-info { white-space: normal; font-weight: 500; margin-top: 2px; }
 .plist li:has(.edit-info) { padding-top: 8px; padding-bottom: 8px; }
 .allow-row { padding: 16px 18px 16px 20px; }
@@ -490,7 +505,7 @@ body.focus nav.tabs { display: none; }
 .startbar .btn { min-height: 62px; font-size: calc(19px * var(--ts)); }
 .startbar p { text-align: center; margin: 8px 0 0; font-size: calc(14px * var(--ts)); }
 .chip.big { min-height: 52px; padding: 0 20px; font-size: calc(17px * var(--ts)); }
-.rm { min-height: 40px; padding: 0 16px; margin-right: -4px; font-size: calc(14px * var(--ts)); }
+.rm { min-height: 44px; padding: 0 16px; margin-right: -4px; font-size: calc(14px * var(--ts)); }
 .grp-list .nm { font-size: calc(18px * var(--ts)); }
 .sw-row { margin: 18px 4px 20px; }
 .sw-row .b { white-space: normal; line-height: 1.35; }
@@ -555,7 +570,7 @@ body.nogame nav.tabs { display: none; }
 
 /* Start a game: a card per group, then the one-off game, then a quiet link for shared groups */
 .center-h { align-items: center; }
-.center-h .chip.add { min-height: 36px; padding: 0 14px; font-size: max(12px, calc(13px * var(--ts))); }
+.center-h .chip.add { min-height: 44px; padding: 0 14px; font-size: max(12px, calc(13px * var(--ts))); }
 .gcards { display: flex; flex-direction: column; gap: 16px; }
 .gcard { display: flex; flex-direction: column; gap: 12px; width: 100%; padding: 16px 16px 16px 20px; text-align: left; }
 .gcard:active { box-shadow: var(--press-sm); }
@@ -588,7 +603,7 @@ body.nogame nav.tabs { display: none; }
 .btn.sm { min-height: 48px; font-size: calc(15px * var(--ts)); padding: 0 10px; }
 
 /* Home court: a house button next to each place in settings */
-.home-chip { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; min-width: 40px; justify-content: center; padding: 0 10px; border-radius: 999px; font-size: max(12px, calc(13px * var(--ts))); font-weight: 700; color: var(--muted); box-shadow: var(--raise-sm); }
+.home-chip { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; min-width: 44px; justify-content: center; padding: 0 10px; border-radius: 999px; font-size: max(12px, calc(13px * var(--ts))); font-weight: 700; color: var(--muted); box-shadow: var(--raise-sm); }
 .home-chip svg, .home-link svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .home-chip.on { color: var(--red); box-shadow: var(--press-sm); }
 .home-link { max-width: 100%; margin: 14px 0 0; padding: 6px 16px; font-size: calc(14px * var(--ts)); text-align: left; }
@@ -600,6 +615,7 @@ body.nogame nav.tabs { display: none; }
 /* Finished games: a soft green wash and a Final tag, so they read as done at a glance */
 .card.game.done { background: color-mix(in srgb, var(--green) 9%, var(--card)); }
 .round.past { background: color-mix(in srgb, var(--green) 7%, var(--card)); }
+.pill.wait { color: var(--red); }
 .pill.final { color: var(--green-dk); background: color-mix(in srgb, var(--green) 12%, var(--paper)); }
 #me-chip svg { width: 16px; height: 16px; flex: none; fill: none; stroke: var(--acc); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #me-chip span { overflow: hidden; text-overflow: ellipsis; }
@@ -611,14 +627,14 @@ body.nogame nav.tabs { display: none; }
 .round-now { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-width: 0; height: calc(34px * var(--ts)); overflow: hidden; margin-left: 4px; white-space: nowrap; }
 .round-now .n { font-size: calc(28px * var(--ts)); font-weight: 800; letter-spacing: -0.02em; line-height: calc(34px * var(--ts)); }
 .round-now .live { padding: 4px 12px; border-radius: 999px; box-shadow: var(--press-sm); }
-.round-top .chip { display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 40px; color: var(--ink); white-space: nowrap; }
+.round-top .chip { display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 44px; color: var(--ink); white-space: nowrap; }
 .round-top .chip svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .my-line { display: block; width: 100%; text-align: left; margin-bottom: 14px; padding: 8px 16px; border-radius: 16px; box-shadow: var(--press-sm); }
 .courts-now > * + * { margin-top: 16px; }
 .round-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px; }
 .seg.short { border-radius: 18px; padding: 4px; gap: 4px; flex: 1 0 auto; max-width: 220px; }
-.seg.short button { min-height: 36px; border-radius: 14px; padding: 0 4px; white-space: nowrap; font-size: calc(14px * var(--ts)); }
-.round-tools .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; color: var(--ink); white-space: nowrap; }
+.seg.short button { min-height: 44px; border-radius: 14px; padding: 0 4px; white-space: nowrap; font-size: calc(14px * var(--ts)); }
+.round-tools .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: var(--ink); white-space: nowrap; }
 .round-tools svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 
 /* End the day: a button at the very bottom of Courts, and a nudge after each full rotation (organizer only) */
@@ -656,3 +672,12 @@ body.nogame nav.tabs { display: none; }
   .table td, .table th { padding-left: 5px; padding-right: 5px; }
   .table td:nth-child(2) { width: 100%; max-width: 0; } /* the name gives way, the numbers stay whole */
 }
+
+/* Final standings: in the End the day sheet, and shown to everyone once the game is over */
+.recap { margin: 0 0 20px; }
+.recap ol { list-style: none; margin: 0; padding: 4px 0; max-height: 38dvh; overflow-y: auto; }
+.recap li { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 18px; font-weight: 700; }
+.recap li + li { border-top: 1px solid var(--line); }
+.recap li .n { width: 24px; flex: none; color: var(--muted); }
+.recap li .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recap li .muted { font-weight: 600; }

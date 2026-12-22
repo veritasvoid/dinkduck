@@ -1,7 +1,7 @@
-import { planRounds } from './scheduler.js?v=12';
-import { createStore } from './store.js?v=13';
+import { planRounds } from './scheduler.js?v=13';
+import { createStore, savedUid } from './store.js?v=14';
 import * as push from './push.js?v=13';
-import './motion.js?v=1';
+import './motion.js?v=2';
 
 // ---------- Constants ----------
 const TZ = 'America/Phoenix';
@@ -21,25 +21,41 @@ const arr = v => (v == null ? [] : Array.isArray(v) ? v : Object.keys(v).sort((a
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const clock = t => new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' }).format(new Date(t));
 
+// Games come from a shared database, so nothing in them is trusted: ids keep only plain characters, numbers
+// are numbers, and anything that isn't shaped like a game is dropped. Names are escaped where they're shown.
+const PLAIN_ID = /^[\w-]{1,40}$/;
+const obj = v => (v && typeof v === 'object' ? v : {});
+const whole = (v, lo, hi, otherwise) => (Number.isInteger(v) && v >= lo && v <= hi ? v : otherwise);
+function cleanScore(x) {
+  if (!x || !Number.isInteger(x.a) || !Number.isInteger(x.b)) return null;
+  return { a: x.a, b: x.b, ...(Number.isFinite(x.at) ? { at: x.at } : {}), ...(typeof x.by === 'string' ? { by: x.by.slice(0, 30) } : {}) };
+}
 function normalize(s) {
-  if (!s) return null;
-  s.players = s.players || {};
+  if (!s || typeof s !== 'object') return null;
+  const ids = v => arr(v).filter(id => typeof id === 'string' && PLAIN_ID.test(id));
+  s.players = Object.fromEntries(Object.entries(obj(s.players)).filter(([id, p]) => PLAIN_ID.test(id) && p && typeof p === 'object')
+    .map(([id, p], i) => [id, { ...p, name: String(p.name ?? '?').slice(0, 30), order: Number.isFinite(p.order) ? p.order : i }]));
+  s.courts = whole(s.courts, 1, 4, 2);
   s.rounds = arr(s.rounds).map(r => ({
-    games: arr(r?.games).map(g => ({ ...g, a: arr(g.a), b: arr(g.b), score: g.score || null })),
-    byes: arr(r?.byes),
+    games: arr(r?.games).filter(g => g && typeof g === 'object').map((g, i) => {
+      const { skipped, ...rest } = g;
+      return { ...rest, court: whole(g.court, 1, 99, i + 1), a: ids(g.a), b: ids(g.b), score: cleanScore(g.score), ...(skipped === true ? { skipped: true } : {}) };
+    }),
+    byes: ids(r?.byes),
   }));
   return s;
 }
 
 // A finished score: first to 11. Win by 2 (the default): a game past 11 ends at a 2-point lead.
 // Win by 1: the game ends as soon as a team reaches 11.
+const TIE = 'A game can\'t end in a tie. Play one more point, or skip the game.'; // never saved, even if forced
 const winByOf = s => (s?.winBy === 1 ? 1 : 2);
 function scoreProblem(a, b, winBy = winByOf(S)) {
   if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0) return 'Enter both scores.';
   const hi = Math.max(a, b), lo = Math.min(a, b);
+  if (hi === lo) return TIE;
   if (hi < 11) return 'Games go to 11.';
   if (winBy === 1) {
-    if (hi === lo) return 'A game can\'t end in a tie.';
     if (hi > 11) return `This game is win by 1, so it ends at 11 (11-${Math.min(lo, 10)}).`;
     return null;
   }
@@ -126,6 +142,32 @@ const setMe = n => { me = n.trim().replace(/\s+/g, ' ').slice(0, 30); try { loca
 const isMe = id => !!me && name(id).toLowerCase() === me.toLowerCase();
 const nm = id => (isMe(id) ? `<span class="me-name">${esc(name(id))}</span>` : esc(name(id)));
 let hadSession = false;
+let liveSeen = false;     // the real game has arrived, not just this phone's saved copy
+let offline = false;      // no connection for a few seconds
+let booted = false;
+let lastRaw = null;       // the game exactly as last received
+const sending = new Map(); // scores on their way, see "Scores waiting to send"
+let pending = (() => {
+  try {
+    const p = JSON.parse(localStorage.getItem('dinkduck.pending') || '{}'), day = today();
+    return Object.fromEntries(Object.entries(obj(p)).filter(([k, x]) => /^[\w-]+:\d+:\d+$/.test(k) && x?.day === day && x.patch));
+  } catch { return {}; }
+})();
+// A copy of the game this phone follows, so reopening the app shows it at once, signal or not.
+const SNAP_KEY = 'dinkduck.snapshot';
+function saveSnap() {
+  if (!gameId || !lastRaw || isLocal()) return;
+  try { localStorage.setItem(SNAP_KEY, JSON.stringify({ id: gameId, day: today(), game: lastRaw, access })); } catch {}
+}
+function loadSnap(id) {
+  try {
+    const x = JSON.parse(localStorage.getItem(SNAP_KEY) || 'null');
+    if (!x || x.id !== id || x.day !== today()) return null;
+    const s = normalize(x.game);
+    return s && s.day === today() ? { s: withPending(s, id), access: { ...obj(x.access), loaded: false } } : null;
+  } catch { return null; }
+}
+const clearSnap = () => { try { localStorage.removeItem(SNAP_KEY); } catch {} };
 // Read/write the current game.
 const G = {
   update: fn => store.transact(`games/${gameId}`, fn),
@@ -148,43 +190,46 @@ let access = {};          // dinkduck/access/<current game>
 let unwatchAccess = null;
 let claimTried = null;    // last automatic claim, so it isn't repeated on every update
 const isLocal = () => store?.mode === 'local';
+// This phone's sign-in id. Before the store is ready it's the one from last time, so nothing flips once it is.
+const myUid = () => (store ? store.uid : savedUid());
 // Games made before organizers existed have no owner; anyone can change those, as before.
-const isOrganizer = (s = S) => isLocal() || (!!s && (!s.owner || s.owner === store?.uid));
+const isOrganizer = (s = S) => isLocal() || (!!s && (!s.owner || s.owner === myUid()));
 const inGame = (g, pid) => !!pid && [...g.a, ...g.b].includes(pid);
 const isAllowed = pid => !!pid && (access.allowAll === true || access.allowed?.[pid] === true);
 // The player this phone is in the current game: its name is linked to this phone and to nobody else's.
-const myPlayer = () => { const pid = store?.uid && access.phones?.[store.uid]; return pid && access.claims?.[pid] === store.uid ? pid : null; };
+const myPlayer = () => { const pid = myUid() && access.phones?.[myUid()]; return pid && access.claims?.[pid] === myUid() ? pid : null; };
 const canManage = () => isOrganizer() || isAllowed(myPlayer());
 const canScore = canManage;
 // Old games get cleared by whoever is allowed to (the organizer, or anyone once a day has passed).
-const mayClear = g => isLocal() || !g.owner || g.owner === store?.uid || (g.createdAt || 0) < Date.now() - 86_400_000;
+const mayClear = g => isLocal() || !g.owner || g.owner === myUid() || (g.createdAt || 0) < Date.now() - 86_400_000;
 const playerByName = n => S && Object.keys(S.players).find(id => sameName(S.players[id].name, n));
 // Another phone already has this player's name in this game.
-const takenElsewhere = pid => !!pid && !!access.claims?.[pid] && access.claims[pid] !== store?.uid;
+const takenElsewhere = pid => !!pid && !!access.claims?.[pid] && access.claims[pid] !== myUid();
 
 // Link this phone to the player with its name, if nobody else has. Runs whenever the game, the
 // access list or the phone's name changes. Picking another name moves the link.
 function claimSelf() {
-  if (!S || !S.owner || isLocal() || !store.uid || !access.loaded) return;
+  if (!S || !S.owner || isLocal() || !myUid() || !access.loaded) return;
   const pid = me ? playerByName(me) : null;
   const cur = myPlayer();
-  if (pid === cur && (pid || !access.phones?.[store.uid])) return;
+  if (pid === cur && (pid || !access.phones?.[myUid()])) return;
   if (pid && takenElsewhere(pid)) return;
-  if (access.blocked?.[store.uid]) return;
+  if (access.blocked?.[myUid()]) return;
   const key = `${gameId}:${pid}:${cur}`;
   if (claimTried === key) return;
   claimTried = key;
-  const up = { [`phones/${store.uid}`]: pid || null };
+  const up = { [`phones/${myUid()}`]: pid || null };
   if (cur && cur !== pid) up[`claims/${cur}`] = null;
-  if (pid) up[`claims/${pid}`] = store.uid;
+  if (pid) up[`claims/${pid}`] = myUid();
   store.update(`access/${gameId}`, up).catch(e => console.warn('could not link this phone', e));
 }
 function watchAccess() {
-  if (unwatchAccess || !gameId || isLocal() || !store?.uid) return;
+  if (unwatchAccess || !gameId || isLocal() || !myUid()) return;
   const id = gameId;
   unwatchAccess = store.watch(`access/${id}`, v => {
     if (id !== gameId) return;
     access = { ...(v || {}), loaded: true };
+    saveSnap();
     claimSelf();
     render();
   });
@@ -194,7 +239,7 @@ function lockedReason() {
   if (!me) return 'Pick your name (top right) so the organizer can let you edit.';
   const pid = playerByName(me);
   if (!pid) return `${me} isn't in this game, so you can watch but not edit.`;
-  if (access.blocked?.[store.uid]) return 'The organizer unlinked this phone from this game, so you can watch but not edit.';
+  if (access.blocked?.[myUid()]) return 'The organizer unlinked this phone from this game, so you can watch but not edit.';
   if (takenElsewhere(pid)) return `${me} is already linked to another phone in this game. Ask the organizer to tap “Reset phone” next to your name.`;
   if (!isAllowed(pid)) return 'The organizer hasn\'t let you edit yet. They can do it in Game options on the Courts tab.';
   return 'Hang on, linking this phone…';
@@ -249,8 +294,10 @@ function shortDate(d) {
 const name = id => S?.players?.[id]?.name ?? '?';
 const activeIds = s => Object.entries(s.players).filter(([, p]) => p.active).sort((a, b) => a[1].order - b[1].order).map(([id]) => id);
 const isScored = g => g.score && Number.isInteger(g.score.a) && Number.isInteger(g.score.b);
-const currentIndex = rounds => { const i = rounds.findIndex(r => r.games.some(g => !isScored(g))); return i === -1 ? rounds.length : i; };
-const anyScore = rounds => rounds.some(r => r.games.some(isScored));
+// Finished one way or the other: scored, or skipped (it doesn't count for anyone).
+const isDone = g => isScored(g) || g.skipped === true;
+const currentIndex = rounds => { const i = rounds.findIndex(r => r.games.some(g => !isDone(g))); return i === -1 ? rounds.length : i; };
+const anyScore = rounds => rounds.some(r => r.games.some(isDone));
 
 function defaultRounds(n, courts) {
   if (n < 4) return 4;
@@ -267,58 +314,113 @@ const FIXED_SIT_ABOVE = 8;
 const fixedSits = s => activeIds(s).length <= FIXED_SIT_ABOVE ? {} : Object.fromEntries(Object.entries(s.players)
   .filter(([, p]) => FIXED_SIT_ROUND[normName(p.name)])
   .map(([id, p]) => [id, FIXED_SIT_ROUND[normName(p.name)] - 1]));
-// Keeps rounds already on court, re-plans the rest for whoever is here now.
-function replan(s, { includeCurrent = false } = {}) {
+const seats = r => ({ games: r.games.map(g => ({ a: g.a, b: g.b })), byes: r.byes }); // what the planner needs to know of a round
+const rotation = s => Math.max(LOOKAHEAD + 1, defaultRounds(activeIds(s).length, s.courts));
+const freshRounds = plan => plan.map(r => ({ games: r.games.map(g => ({ ...g, score: null })), byes: r.byes }));
+
+// Each of these works out which rounds stay and what the planner should add after them. `params` is null when
+// there's nothing to plan (fewer than 4 players here).
+// replanJob keeps rounds already on court and re-plans the rest for whoever is here now. The round on court only
+// changes when someone asks for it (includeCurrent), never because a player came, left or a court was added.
+function replanJob(s, { includeCurrent = false } = {}) {
   const rounds = s.rounds;
   let keep = currentIndex(rounds);
   const cur = rounds[keep];
-  const curHasScores = cur && cur.games.some(isScored);
-  if (cur && !(includeCurrent && !curHasScores)) keep += 1; // current round stays on court
-  if (!anyScore(rounds) && includeCurrent) keep = 0;
-  keep = Math.min(keep, rounds.length);
+  if (cur && !(includeCurrent && !cur.games.some(isDone))) keep += 1; // current round stays on court
   const locked = rounds.slice(0, keep);
   const players = activeIds(s);
   // If someone left mid-round, swap a sitting player into their unscored game.
   const ci = currentIndex(locked);
   if (locked[ci]) patchLeavers(s, locked[ci], players);
   // Plan one full rotation ahead; more rounds get added as play goes on.
-  const count = players.length >= 4 ? Math.max(LOOKAHEAD + 1, defaultRounds(players.length, s.courts)) : 0;
-  const plan = count && players.length >= 4
-    ? planRounds({ players, courts: s.courts, count, history: locked, seed: Date.now(), fixedSits: fixedSits(s) })
-    : [];
-  s.rounds = [...locked, ...plan.map(r => ({ games: r.games.map(g => ({ ...g, score: null })), byes: r.byes }))];
-  return s;
+  return { keep: locked, params: players.length >= 4
+    ? { players, courts: s.courts, count: rotation(s), history: locked.map(seats), fixedSits: fixedSits(s) } : null };
+}
+// extendJob: rounds never run out. When few upcoming rounds are left, add another rotation.
+function extendJob(s) {
+  const players = activeIds(s);
+  if (players.length < 4 || s.rounds.length - currentIndex(s.rounds) - 1 >= LOOKAHEAD) return undefined;
+  return { keep: s.rounds, params: { players, courts: s.courts, count: rotation(s), history: s.rounds.map(seats), fixedSits: fixedSits(s) } };
 }
 
-// Rounds never run out: when few upcoming rounds are left, add another rotation.
-function extend(s) {
-  const ci = currentIndex(s.rounds);
-  const players = activeIds(s);
-  if (players.length < 4 || s.rounds.length - ci - 1 >= LOOKAHEAD) return undefined;
-  const count = Math.max(LOOKAHEAD + 1, defaultRounds(players.length, s.courts));
-  const plan = planRounds({ players, courts: s.courts, count, history: s.rounds, seed: Date.now(), fixedSits: fixedSits(s) });
-  s.rounds = [...s.rounds, ...plan.map(r => ({ games: r.games.map(g => ({ ...g, score: null })), byes: r.byes }))];
-  return s;
+// The planner thinks for about a third of a second, so it runs in a worker (planner.js) and the screen stays smooth.
+// If a phone can't run the worker, the same code runs here instead.
+const planner = { worker: null, broken: typeof Worker === 'undefined', next: 1, waiting: new Map() };
+function planHere(params) { return planRounds({ ...params, seed: Date.now() }); }
+function plannerFailed() {
+  planner.broken = true;
+  planner.worker?.terminate();
+  planner.worker = null;
+  for (const w of [...planner.waiting.values()]) w.fallback();
 }
+function planAway(params) {
+  if (planner.broken) return Promise.resolve().then(() => planHere(params));
+  return new Promise((resolve, reject) => {
+    const id = planner.next++;
+    const settle = fn => { clearTimeout(timer); planner.waiting.delete(id); try { resolve(fn()); } catch (e) { reject(e); } };
+    const timer = setTimeout(plannerFailed, 5000);
+    planner.waiting.set(id, { done: plan => settle(() => plan), fallback: () => settle(() => planHere(params)) });
+    try {
+      if (!planner.worker) {
+        planner.worker = new Worker(new URL('./planner.js?v=1', import.meta.url), { type: 'module' });
+        planner.worker.onmessage = e => { const w = planner.waiting.get(e.data.id); if (e.data.plan) w?.done(e.data.plan); else w?.fallback(); };
+        planner.worker.onerror = plannerFailed;
+      }
+      planner.worker.postMessage({ id, params: { ...params, seed: Date.now() } });
+    } catch { plannerFailed(); }
+  });
+}
+
+// Change the game and plan its rounds. `change` edits the game in place (and must be safe to run twice);
+// `job` is one of the two above. The plan is made ahead from this phone's copy, then saved only if the game is
+// still the way it was planned for. If someone else got in first, plan again from the newer game.
+async function changeRounds(change, job) {
+  const id = gameId; // planning takes a moment, and this must land on the game it was meant for
+  let base = structuredClone(S);
+  for (let attempt = 1; base; attempt++) {
+    change(base);
+    const planned = job(base);
+    if (!planned) return;
+    const key = JSON.stringify(planned.params);
+    const plan = planned.params ? await planAway(planned.params) : [];
+    let newer = null;
+    await store.transact(`games/${id}`, cur => {
+      newer = null;
+      const s = normalize(cur);
+      if (!s || s.day !== today()) return undefined;
+      const before = structuredClone(s);
+      change(s);
+      const now = job(s);
+      if (!now) return undefined;
+      if (JSON.stringify(now.params) !== key && attempt < 3) { newer = before; return undefined; }
+      const add = JSON.stringify(now.params) === key ? plan : now.params ? planHere(now.params) : [];
+      s.rounds = [...now.keep, ...freshRounds(add)];
+      return s;
+    });
+    base = newer;
+  }
+}
+
 let extending = false;
 function extendSoon() {
-  if (extending || !S || S.rounds.length - currentIndex(S.rounds) - 1 >= LOOKAHEAD) return;
+  if (extending || !S || !liveSeen || S.rounds.length - currentIndex(S.rounds) - 1 >= LOOKAHEAD) return;
   if (!canManage()) return;
   extending = true;
-  G.update(cur => { const s = normalize(cur); return s && s.day === today() ? extend(s) : undefined; })
-    .catch(() => {}).finally(() => { extending = false; });
+  changeRounds(() => {}, extendJob).catch(() => {}).finally(() => { extending = false; });
 }
 
 function patchLeavers(s, round, activeList) {
-  const here = new Set(activeList);
+  const here = new Set(activeList), fixed = fixedSits(s);
   for (const g of round.games) {
-    if (isScored(g)) continue;
+    if (isDone(g)) continue;
     for (const side of ['a', 'b']) {
       g[side] = g[side].map(p => {
         if (here.has(p)) return p;
+        // Someone sitting out steps in, or a player who just arrived and has no spot this round.
         // Prefer not to pull in someone whose sit-out round is fixed.
-        const fixed = fixedSits(s);
-        const sub = round.byes.find(b => here.has(b) && !(b in fixed)) ?? round.byes.find(b => here.has(b));
+        const playing = new Set(round.games.flatMap(x => [...x.a, ...x.b]));
+        const spare = [...round.byes, ...activeList].filter(b => here.has(b) && !playing.has(b));
+        const sub = spare.find(b => !(b in fixed)) ?? spare[0];
         if (!sub) return p;
         round.byes = round.byes.filter(b => b !== sub).concat(p);
         return sub;
@@ -335,7 +437,7 @@ function computeStats(s) {
   s.rounds.forEach((r, ri) => {
     for (const p of r.byes) if (st[p] && ri < currentIndex(s.rounds)) st[p].sits++;
     r.games.forEach(g => {
-      if (!isScored(g)) return;
+      if (!isScored(g) || g.score.a === g.score.b) return; // a tie (from before they were blocked) counts for nobody
       const { a, b } = g.score;
       const aWon = a > b;
       for (const [team, mine, theirs, won] of [[g.a, a, b, aWon], [g.b, b, a, !aWon]]) {
@@ -402,16 +504,34 @@ function computeBadges(rows, played) {
 
 // ---------- Rendering ----------
 let shownView = null; // the screen last drawn, see render()
+let shownHtml = null; // and exactly what was drawn, so an update that changes nothing visible costs nothing
+const FREE_TEXT = ['add-name', 'grp-add', 'late-name']; // boxes whose text isn't saved until Add is tapped
+const typing = () => { const el = document.activeElement; return !!el && (el.tagName === 'INPUT' || el.tagName === 'SELECT') && $('#view').contains(el); };
+
+// While a finger is down, updates from other phones wait. Redrawing would swap out the button being pressed
+// and the tap would be lost.
+let pressing = false, pressEnd = null;
+function pressOver() {
+  clearTimeout(pressEnd);
+  pressEnd = setTimeout(() => { pressing = false; if (pendingRender) render(); }, 60); // the click comes just after the finger lifts
+}
+document.addEventListener('pointerdown', () => { clearTimeout(pressEnd); pressing = true; }, { capture: true, passive: true });
+for (const ev of ['pointerup', 'pointercancel']) document.addEventListener(ev, pressOver, { capture: true, passive: true });
+document.addEventListener('visibilitychange', pressOver);
+// iPhones only show a button's pressed look when the page listens for touches.
+document.body.addEventListener('touchstart', () => {}, { passive: true });
+
+let shownChip = null;
 function render(force = false) {
-  const active = document.activeElement;
-  if (!force && active && $('#view').contains(active) && active.tagName === 'INPUT') { pendingRender = true; return; }
+  if (!force && (pressing || typing())) { pendingRender = true; return; }
   pendingRender = false;
   if (!gameId) tab = 'home';
   document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   const n = todaysGames().length;
-  $('#where').textContent = S ? gameTitle(S) : gameId ? 'Loading…' : n ? `${n} game${n === 1 ? '' : 's'} today` : 'No game yet today';
+  $('#where').textContent = S ? `${offline ? 'Offline · ' : ''}${gameTitle(S)}` : gameId ? 'Loading…' : n ? `${n} game${n === 1 ? '' : 's'} today` : 'No game yet today';
   const meChip = $('#me-chip');
-  meChip.innerHTML = `${GEAR}<span>${me ? esc(me) : 'Settings'}</span>`;
+  const chip = `${GEAR}<span>${me ? esc(me) : 'Settings'}</span>`;
+  if (chip !== shownChip) meChip.innerHTML = shownChip = chip;
   meChip.classList.toggle('sel', !!me);
   delete document.documentElement.dataset.boot;
   const v = $('#view');
@@ -421,14 +541,21 @@ function render(force = false) {
   document.body.classList.toggle('nogame', !gameId);
   // Cards pop in when you arrive on a screen, not each time it's redrawn (a switch flipped, a score saved).
   const view = [gameId, screen?.kind, screen?.gid, tab].join('|');
-  v.classList.toggle('still', view === shownView);
-  shownView = view;
-  v.innerHTML = screen ? ({ start: viewStart, here: viewHere, group: viewGroup, setup: viewSetup })[screen.kind]()
+  const same = view === shownView;
+  const html = screen ? ({ start: viewStart, here: viewHere, group: viewGroup, setup: viewSetup })[screen.kind]()
     : ({ home: viewHome, live: viewLive, standings: viewStandings, players: viewPlayers })[tab]();
+  if (!same || html !== shownHtml) {
+    const kept = same ? FREE_TEXT.map(id => [id, document.getElementById(id)?.value]).filter(([, t]) => t) : [];
+    v.classList.toggle('still', same);
+    v.innerHTML = html;
+    for (const [id, text] of kept) { const el = document.getElementById(id); if (el) el.value = text; }
+  }
+  shownView = view; shownHtml = html;
   ddLines.show(); // the line under the name (lines.js)
   // Don't redraw a sheet while something is being typed in it.
   if (sheetState && sheetState.type !== 'newp' && sheetState.type !== 'paste' && !(sheetState.type === 'options' && document.activeElement?.id === 'game-rename') && document.activeElement?.id !== 'me-name') renderSheet();
   fitBottomBar();
+  trackBack();
 }
 
 // Whatever floats at the bottom (the Start button or the tabs) sits on its own layer over the page.
@@ -454,7 +581,7 @@ function gameCard(g, ri, gi, big = true) {
   const done = isScored(g);
   const aWin = done && g.score.a > g.score.b, bWin = done && g.score.b > g.score.a;
   const by = done ? [g.score.at && clock(g.score.at), g.score.by && esc(g.score.by)].filter(Boolean).join(' · ') : '';
-  const status = done
+  const status = unsent(ri, gi) ? '<span class="pill wait">Waiting for signal</span>' : g.skipped ? '<span class="pill">Skipped</span>' : done
     ? `${by ? `<span class="by">${by}</span>` : ''}<span class="pill final">✓ Final</span>`
     : '<span class="tap">Tap to enter score</span>';
   return `
@@ -668,6 +795,7 @@ function viewGroup() {
 function viewLive() {
   if (!S) return gameId ? loading() : viewHome();
   const rounds = S.rounds;
+  if (!rounds.length && activeIds(S).length >= 4) return '<div class="empty"><div class="lg b">Setting up the rounds…</div></div>';
   if (!rounds.length) return `<div class="note">Add at least 4 players to build rounds.</div>`;
   const ci = Math.min(currentIndex(rounds), rounds.length - 1);
   const r = rounds[ci];
@@ -723,11 +851,11 @@ function roundCard(r, ri, kind) {
       <div class="round-h"><span class="b">Round ${ri + 1}</span>${r.byes.length ? `<span class="xs muted">Sitting out: <b>${r.byes.map(nm).join(', ')}</b></span>` : ''}</div>
       ${r.games.map((g, gi) => {
         const done = isScored(g);
-        const aw = done && g.score.a > g.score.b;
+        const aw = done && g.score.a > g.score.b, bw = done && g.score.b > g.score.a;
         const inner = `
           <span class="xs muted" style="width:24px">C${g.court}</span>
-          <span class="t"><div class="${aw ? 'w' : ''}">${g.a.map(nm).join(' & ')}</div><div class="${done && !aw ? 'w' : ''}">${g.b.map(nm).join(' & ')}</div></span>
-          <span class="sc">${done ? `${g.score.a}<br>${g.score.b}` : '<span class="muted xs">vs</span>'}</span>`;
+          <span class="t"><div class="${aw ? 'w' : ''}">${g.a.map(nm).join(' & ')}</div><div class="${bw ? 'w' : ''}">${g.b.map(nm).join(' & ')}</div></span>
+          <span class="sc">${done ? `${g.score.a}<br>${g.score.b}` : `<span class="muted xs">${unsent(ri, gi) ? 'Waiting' : g.skipped ? 'Skipped' : 'vs'}</span>`}</span>`;
         return kind === 'past' ? `<button class="mini" data-score="${ri}:${gi}">${inner}</button>` : `<div class="mini">${inner}</div>`;
       }).join('')}
     </div>`;
@@ -927,7 +1055,7 @@ function viewPlayers() {
       return `<li class="${p.active ? '' : 'gone'}"><span class="num">${i + 1}</span><span class="nm">${esc(p.name)}<div class="xs muted" style="font-weight:500">${r.gp} played · ${r.sits} sat</div></span>
         ${org ? `<button class="toggle ${p.active ? '' : 'off'}" data-toggle="${id}">${p.active ? 'Here' : 'Left'}</button>` : `<span class="xs muted">${p.active ? 'Here' : 'Left'}</span>`}</li>`;
     }).join('')}</ul></div>
-    ${org ? '<p class="xs muted" style="margin:8px 4px 0">Tap “Here” when someone leaves early. Their upcoming games get re-planned.</p>' : ''}
+    ${org ? '<p class="xs muted" style="margin:8px 4px 0">Tap “Here” when someone leaves early. The round on court stays, and later rounds are re-planned.</p>' : ''}
   </section>`;
 }
 
@@ -957,17 +1085,17 @@ function noteInGroup(names) {
 }
 
 // Organizer's view of each player: can they edit, and is their phone linked?
-const ownerView = () => !isLocal() && !!S?.owner && S.owner === store?.uid;
+const ownerView = () => !isLocal() && !!S?.owner && S.owner === myUid();
 function editInfo(id) {
   if (!ownerView()) return '';
   const linked = access.claims?.[id];
   const line = t => `<div class="xs muted edit-info">${t}</div>`;
-  if (linked === store.uid) return line('This phone');
+  if (linked === myUid()) return line('This phone');
   if (!isAllowed(id)) return '';
   return line(linked ? `On their phone<button class="linkish" data-reset-phone="${esc(id)}">Reset phone</button>` : 'Hasn\'t opened the game on their phone yet');
 }
 function editChip(id) {
-  if (!ownerView() || access.allowAll === true || access.claims?.[id] === store.uid) return '';
+  if (!ownerView() || access.allowAll === true || access.claims?.[id] === myUid()) return '';
   const on = access.allowed?.[id] === true;
   return `<button class="chip ${on ? 'sel' : 'ghost'} can-edit" data-allow="${esc(id)}" aria-pressed="${on}">${on ? '✓ Can edit' : 'Can edit'}</button>`;
 }
@@ -981,17 +1109,77 @@ function allowAllSwitch() {
 
 // ---------- Sheets ----------
 const problemHtml = (problem, forcing) => problem ? `<div class="note red" style="margin-top:12px">${esc(problem)}${forcing ? ' Tap save again to keep it anyway.' : ''}</div>` : '';
+// Nothing typed yet: no note. One side typed: say how to enter a zero.
+const HALF = 'Enter the other score too. For zero, tap − once.';
+const scoreNote = (a, b) => (a == null && b == null ? null : a == null || b == null ? HALF : scoreProblem(a, b));
+const scoreNoteHtml = (note, forcing) => (note === HALF ? `<p class="xs muted" style="margin:12px 4px 0">${HALF}</p>` : problemHtml(note, forcing));
 function refreshScoreMeta() {
   const { a, b, force } = sheetState;
-  const problem = a == null && b == null ? null : scoreProblem(a, b);
-  $('#score-problem').innerHTML = problemHtml(problem, force);
+  const problem = scoreNote(a, b);
+  $('#score-problem').innerHTML = scoreNoteHtml(problem, force);
   const btn = $('#save-score');
   btn.disabled = a == null || b == null;
   btn.textContent = force && problem ? 'Save anyway' : 'Save score';
 }
 
-function openSheet(state) { sheetState = state; renderSheet(); const sh = $('#sheet'), sc = $('#scrim'); sh.hidden = sc.hidden = false; requestAnimationFrame(() => { sh.classList.add('show'); sc.classList.add('show'); }); }
-function closeSheet() { sheetState = null; const sh = $('#sheet'), sc = $('#scrim'); sh.classList.remove('show'); sc.classList.remove('show'); setTimeout(() => { if (!sheetState) { sh.hidden = sc.hidden = true; sh.innerHTML = ''; } }, 250); if (pendingRender) render(); }
+function openSheet(state) { sheetState = state; renderSheet(); const sh = $('#sheet'), sc = $('#scrim'); sh.hidden = sc.hidden = false; requestAnimationFrame(() => { sh.classList.add('show'); if (sheetState) { sh.classList.add('show'); sc.classList.add('show'); } }); trackBack(); }
+function closeSheet() { sheetState = null; const sh = $('#sheet'), sc = $('#scrim'); sh.classList.remove('show'); sc.classList.remove('show'); setTimeout(() => { if (!sheetState) { sh.hidden = sc.hidden = true; sh.innerHTML = ''; } }, 270); if (pendingRender) render(); }
+
+// The day's results, copied out so they can still be shown after the game is gone.
+function recapOf(s) {
+  if (!s) return null;
+  const rows = computeStats(s).played.map(r => ({ name: s.players[r.id]?.name ?? '?', w: r.w, l: r.l, diff: r.diff }));
+  return rows.length ? { title: gameTitle(s), rows } : null;
+}
+const recapHtml = r => `<div class="card recap"><ol>${r.rows.map((x, i) => `<li><span class="n">${['🥇', '🥈', '🥉'][i] || i + 1}</span><span class="nm">${esc(x.name)}</span><span class="muted">${x.w}-${x.l} · ${x.diff > 0 ? '+' : ''}${x.diff}</span></li>`).join('')}</ol></div>`;
+
+// Swipe a sheet down to close it. Only when it's scrolled to the top, so long sheets still scroll.
+(function swipeToClose() {
+  const sh = $('#sheet');
+  let from = null, dy = 0, dragging = false, last = null;
+  sh.addEventListener('touchstart', e => {
+    from = e.touches.length === 1 && sh.scrollTop <= 0 && !e.target.closest('input, select, .recap ol') ? e.touches[0] : null;
+    dy = 0; dragging = false; last = null;
+  }, { passive: true });
+  sh.addEventListener('touchmove', e => {
+    if (!from || !sheetState) return;
+    const t = e.touches[0], y = t.clientY - from.clientY;
+    if (!dragging) {
+      if (Math.abs(y) < 8 && Math.abs(t.clientX - from.clientX) < 8) return;
+      if (y <= 0 || Math.abs(t.clientX - from.clientX) > y) { from = null; return; }
+      dragging = true; sh.classList.add('dragging');
+    }
+    e.preventDefault(); // the page and the sheet stay put while it follows the finger
+    const now = performance.now();
+    last = { y, now, v: last ? (y - last.y) / Math.max(1, now - last.now) : 0 };
+    dy = Math.max(0, y);
+    sh.style.transform = `translateY(${dy}px)`;
+  }, { passive: false });
+  const end = e => {
+    from = null;
+    if (!dragging) return;
+    dragging = false;
+    const flick = last && last.v > 0.5 && performance.now() - last.now < 80;
+    sh.getBoundingClientRect(); // so it carries on from where the finger left it
+    sh.classList.remove('dragging'); sh.style.transform = '';
+    if (e.type === 'touchend' && (dy > 110 || flick)) closeSheet();
+  };
+  sh.addEventListener('touchend', end); sh.addEventListener('touchcancel', end);
+})();
+
+// The phone's back button (or back swipe) closes a sheet, then steps back a screen, then goes to Home, then leaves.
+// One extra history entry is kept while there's somewhere to go back to.
+const canGoBack = () => !!sheetState || !!screen || tab !== 'home';
+function trackBack() { if (booted && canGoBack() && !history.state?.dd) history.pushState({ dd: 1 }, ''); }
+window.addEventListener('popstate', () => {
+  setUrlGame(gameId);
+  if (!booted || history.state?.dd) return;
+  if (sheetState) closeSheet();
+  else if (screen) goBack();
+  else if (tab !== 'home') { tab = 'home'; window.scrollTo(0, 0); render(true); }
+  else return history.back();
+  trackBack();
+});
 
 function renderSheet() {
   const sh = $('#sheet');
@@ -1001,27 +1189,44 @@ function renderSheet() {
     if (!g) return closeSheet();
     if (sheetState.a === undefined) { sheetState.a = g.score?.a ?? null; sheetState.b = g.score?.b ?? null; }
     const { a, b } = sheetState;
-    const problem = a == null && b == null ? null : scoreProblem(a, b);
+    const problem = scoreNote(a, b);
     const forcing = sheetState.force;
     // Keep focus/caret if the user is typing in a score box.
     const focused = document.activeElement?.dataset?.side;
     sh.innerHTML = `
     <div class="wrap">
       <div class="grab"></div>
-      <div class="sheet-h"><div><div class="caps">Round ${ri + 1} · Court ${g.court}</div><div class="lg b" style="margin-top:4px">${isScored(g) ? 'Edit score' : 'Enter score'}</div></div><button class="x" data-act="close" aria-label="Close">✕</button></div>
+      <div class="sheet-h"><div><div class="caps">Round ${ri + 1} · Court ${g.court}</div><div class="lg b" style="margin-top:4px">${isScored(g) ? 'Edit score' : g.skipped ? 'Skipped game' : 'Enter score'}</div></div><button class="x" data-act="close" aria-label="Close">✕</button></div>
       <div class="card">
         ${['a', 'b'].map(side => `
         <div class="score-row team ${side === 'b' ? 'tb' : ''}"><span class="swatch"></span><div class="names">${teamNames(g[side])}</div>
-          <div class="score-ctl"><button data-bump="${side}:-1" aria-label="Minus one">−</button><input data-side="${side}" inputmode="numeric" pattern="[0-9]*" value="${sheetState[side] ?? ''}" placeholder="0" aria-label="Score"><button data-bump="${side}:1" aria-label="Plus one">+</button></div>
+          <div class="score-ctl"><button data-bump="${side}:-1" aria-label="Minus one">−</button><input data-side="${side}" inputmode="numeric" pattern="[0-9]*" value="${sheetState[side] ?? ''}" placeholder="–" aria-label="Score"><button data-bump="${side}:1" aria-label="Plus one">+</button></div>
         </div>`).join('')}
       </div>
-      <div id="score-problem">${problemHtml(problem, forcing)}</div>
+      <div id="score-problem">${scoreNoteHtml(problem, forcing)}</div>
       <div class="stack" style="margin-top:24px">
         <button class="btn" id="save-score" data-act="save-score" ${a == null || b == null ? 'disabled' : ''}>${forcing && problem ? 'Save anyway' : 'Save score'}</button>
-        ${isScored(g) ? `<button class="btn plain" data-act="clear-score">Clear this score</button>${g.score.at ? `<p class="xs muted" style="text-align:center;margin:0">Last saved at ${clock(g.score.at)}</p>` : ''}` : ''}
+        ${isScored(g) ? `<button class="btn plain" data-act="clear-score">Clear this score</button>${g.score.at ? `<p class="xs muted" style="text-align:center;margin:0">Last saved at ${clock(g.score.at)}</p>` : ''}`
+    : g.skipped ? '<button class="btn plain" data-act="unskip">Play this game after all</button>'
+    : '<button class="btn plain" data-act="skip-game">Skip this game</button><p class="xs muted" style="text-align:center;margin:0">For a game that can\'t be finished. It won\'t count for anyone.</p>'}
       </div>
     </div>`;
     if (focused) { const el = sh.querySelector(`input[data-side="${focused}"]`); if (el) { el.focus(); const v = el.value; el.setSelectionRange(v.length, v.length); } }
+  } else if (sheetState.type === 'confirm-left') {
+    const p = S?.players?.[sheetState.pid];
+    if (!p) return closeSheet();
+    sh.innerHTML = `<div class="wrap"><div class="grab"></div>
+      <div class="lg b">Is ${esc(p.name)} leaving?</div>
+      <p class="muted">Rounds that haven't started are re-planned without them. Their results stay in the standings.</p>
+      <div class="stack">
+        <button class="btn" data-act="left-yes">Yes, mark as left</button>
+        <button class="btn plain" data-act="close">No, still here</button>
+      </div></div>`;
+  } else if (sheetState.type === 'recap') {
+    sh.innerHTML = `<div class="wrap"><div class="grab"></div>
+      <div class="sheet-h"><div><div class="caps">${esc(sheetState.recap.title)}</div><div class="lg b" style="margin-top:4px">That's a wrap</div></div><button class="x" data-act="close" aria-label="Close">✕</button></div>
+      ${recapHtml(sheetState.recap)}
+      <button class="btn" data-act="close">Done</button></div>`;
   } else if (sheetState.type === 'newp') {
     const g = findGroup(screen?.gid);
     if (!g) return closeSheet();
@@ -1100,12 +1305,14 @@ function renderSheet() {
       </section></div>`;
     if (focused) { const el = $('#game-rename'); if (el) { el.focus(); const v = el.value; el.setSelectionRange(v.length, v.length); } }
   } else if (sheetState.type === 'confirm-end') {
+    const recap = recapOf(S);
     sh.innerHTML = `<div class="wrap"><div class="grab"></div>
-      <div class="lg b">End the day or start over?</div>
-      <p class="muted">This changes it for everyone and can't be undone.</p>
+      <div class="sheet-h"><div class="lg b">End the day?</div><button class="x" data-act="close" aria-label="Close">✕</button></div>
+      ${recap ? `<div class="caps" style="margin:0 4px 10px">Final standings</div>${recapHtml(recap)}` : ''}
+      <p class="muted" style="margin-top:0">Ending clears the game for everyone and can't be undone.${recap ? ' Everyone with it open sees these standings one last time.' : ''}</p>
       <div class="stack">
-        <button class="btn" data-act="end-yes">End day: clear everything</button>
-        <button class="btn green" data-act="restart">Start over with the same players</button>
+        <button class="btn danger" data-act="end-yes">End the day</button>
+        <button class="btn plain" data-act="restart">Start over with the same players</button>
         <button class="btn plain" data-act="close">Keep playing</button>
       </div></div>`;
   } else if (sheetState.type === 'place-new') {
@@ -1241,46 +1448,83 @@ function alertsBlock() {
 // ---------- Actions ----------
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 1800); }
 
+const NO_SIGNAL = 'No signal yet. Keep the app open and this will send on its own.';
+const SAVE_FAILED = 'Could not save. Check your connection.';
+// Lets people know when a save is taking a while, instead of saying nothing.
+function slowNote(saving) { const t = setTimeout(() => toast(NO_SIGNAL), 2500); const stop = () => clearTimeout(t); saving.then(stop, stop); return saving; }
+// This phone only has its saved copy so far. Lineup changes need the real game, so nobody else's work is undone.
+function notLive() { if (liveSeen) return false; toast('Still connecting. Try again in a moment.'); return true; }
+
+// Change something about the game that doesn't touch the rounds.
 async function mutate(fn, msg) {
+  if (notLive()) return;
   try {
-    await G.update(cur => {
+    await slowNote(G.update(cur => {
       const s = normalize(cur);
-      if (s && s.day !== today()) return fn(null);
-      return fn(s);
-    });
+      return s && s.day === today() ? fn(s) : undefined;
+    }));
     if (msg) toast(msg);
     push.nudge(gameId);
-  } catch (e) { console.error(e); toast('Could not save. Check your connection.'); }
+  } catch (e) { console.error(e); toast(SAVE_FAILED); }
+}
+// Change who's playing or how many courts, and plan the rounds again. The change shows straight away; the new rounds follow.
+async function replanGame(change, msg, opts) {
+  if (notLive() || !S) return;
+  const id = gameId, before = structuredClone(S);
+  const job = s => replanJob(s, opts);
+  const saving = changeRounds(change, job);
+  change(S); render(true);
+  try {
+    await slowNote(saving);
+    if (msg) toast(msg);
+    push.nudge(id);
+  } catch (e) { console.error(e); if (gameId === id) { S = before; render(true); } toast(SAVE_FAILED); }
 }
 
 function splitNames(raw) { return raw.split(/[\n,;]+/).map(s => s.trim().replace(/\s+/g, ' ').slice(0, 30)).filter(Boolean); }
 
+let starting = false;
 function startGame() {
   const names = draft.names;
   if (!cleanCourt(draft.name)) { const el = $('#game-name'); el?.focus(); el?.scrollIntoView({ block: 'center' }); return toast('Give the game a name first'); }
   if (names.length < 4) return;
   const players = {};
   names.forEach((n, i) => { players[uid() + i] = { name: n, active: true, order: i }; });
-  if (!isLocal() && !store.uid) { toast('Could not sign in. Check your connection and try again.'); return; }
+  if (starting) return;
+  if (!myUid()) {
+    // First time on this phone: it needs its sign-in before it can own a game.
+    starting = true; toast('Connecting…');
+    Promise.race([store.ready, new Promise(r => setTimeout(r, 8000, null))]).then(uid => {
+      starting = false;
+      if (uid) startGame(); else toast('No signal, so the game can\'t start yet. Try again in a moment.');
+    });
+    return;
+  }
   const grp = draft.groupId && findGroup(draft.groupId);
   const title = cleanCourt(draft.name);
-  const s = { day: today(), location: draft.location, courts: draft.courts, name: title, players, rounds: [], createdAt: Date.now(), winBy: draft.winBy === 1 ? 1 : 2,
-    ...(grp ? { group: grp.id } : {}), ...(me ? { host: me } : {}), ...(isLocal() ? {} : { owner: store.uid }) };
-  replan(s, { includeCurrent: true });
+  const s = { day: today(), ...(draft.location ? { location: draft.location } : {}), courts: draft.courts, name: title, players, rounds: [], createdAt: Date.now(), winBy: draft.winBy === 1 ? 1 : 2,
+    ...(grp ? { group: grp.id } : {}), ...(me ? { host: me } : {}), ...(isLocal() ? {} : { owner: myUid() }) };
   document.activeElement?.blur();
+  starting = true;
+  const btn = $('[data-act="start"]');
+  if (btn) { btn.disabled = true; btn.textContent = 'Setting up the rounds…'; }
   const id = newGameId();
-  store.transact(`games/${id}`, cur => (cur ? undefined : s))
-    .then(() => {
-      if (grp) {
-        for (const n of names) { const p = inGroup(grp, n); if (p) p.last = s.day; }
-        grp.place = draft.location; grp.courts = draft.courts; grp.winBy = s.winBy; saveGroups();
-      }
-      // Everyone in the game can enter scores from the start; the organizer can switch it off.
-      if (!isLocal()) store.put(`access/${id}/allowAll`, true).catch(() => {});
-      draft.names = []; draft.name = ''; draft.groupId = null; addHint = null; screen = null; hereFilter = '';
-      openGame(id); tab = 'live'; render(true); window.scrollTo(0, 0); toast('Game on!'); push.nudge(id);
-    })
-    .catch(e => { console.error(e); toast('Could not save. Check your connection.'); });
+  planAway(replanJob(s, { includeCurrent: true }).params).then(plan => {
+    s.rounds = freshRounds(plan);
+    // The game opens right away; if there's no signal it sends on its own once there is.
+    const saving = store.put(`games/${id}`, s);
+    slowNote(saving).catch(e => { console.error(e); if (gameId === id) { openGame(null); tab = 'home'; render(true); } toast(SAVE_FAILED); });
+    if (grp) {
+      for (const n of names) { const p = inGroup(grp, n); if (p) p.last = s.day; }
+      grp.place = draft.location; grp.courts = draft.courts; grp.winBy = s.winBy; saveGroups();
+    }
+    // Everyone in the game can enter scores from the start; the organizer can switch it off.
+    if (!isLocal()) store.put(`access/${id}/allowAll`, true).catch(() => {});
+    draft.names = []; draft.name = ''; draft.groupId = null; addHint = null; screen = null; hereFilter = '';
+    openGame(id); S ||= normalize(structuredClone(s)); tab = 'live'; render(true); window.scrollTo(0, 0); toast('Game on!');
+    saving.then(() => push.nudge(id), () => {});
+  }).catch(e => { console.error(e); toast('Something went wrong. Try again.'); render(true); })
+    .finally(() => { starting = false; });
 }
 
 document.addEventListener('click', e => {
@@ -1337,10 +1581,10 @@ document.addEventListener('click', e => {
     renderPlaces(); render();
     return toast(`${c} is your home court`);
   }
-  if (d.courts) { draft.courts = +d.courts; return render(); }
+  if (d.courts) { draft.courts = +d.courts; return render(true); }
   if (d.winBy) { draft.winBy = +d.winBy === 1 ? 1 : 2; return render(true); }
   if (d.gwinBy) { const g = findGroup(screen?.gid); if (g) { g.winBy = +d.gwinBy === 1 ? 1 : 2; saveGroups(); } return render(true); }
-  if (d.del) { draft.names.splice(+d.del, 1); addHint = null; return render(); }
+  if (d.del) { draft.names.splice(+d.del, 1); addHint = null; return render(true); }
   if (t.id === 'me-chip') return openSheet({ type: 'me' });
   if (d.me) { setMe(d.me); push.refresh(store, me, gameId); claimSelf(); sheetState = { type: 'me' }; renderSheet(); render(true); return; }
   if (d.allowAll !== undefined) return store.put(`access/${gameId}/allowAll`, access.allowAll === true ? null : true).catch(() => toast('Could not save. Check your connection.'));
@@ -1358,16 +1602,25 @@ document.addEventListener('click', e => {
     const [ri, gi] = d.score.split(':').map(Number);
     const g = S?.rounds?.[ri]?.games?.[gi];
     if (!g) return;
-    return openSheet(canScore() ? { type: 'score', ri, gi } : { type: 'locked' });
+    return openSheet(canScore() ? { type: 'score', ri, gi, sig: sigOf(g) } : { type: 'locked' });
   }
-  if (d.bump) { const [side, by] = d.bump.split(':'); sheetState[side] = Math.max(0, Math.min(99, (sheetState[side] ?? 0) + +by)); sheetState.force = false; return renderSheet(); }
+  if (d.bump) { const [side, by] = d.bump.split(':'); sheetState[side] = Math.max(0, Math.min(99, (sheetState[side] ?? 0) + +by)); sheetState.force = false;
+    // Only the number and the notes under it change, so quick taps never land on a button that's being redrawn.
+    const box = $(`#sheet input[data-side="${side}"]`);
+    if (box) box.value = sheetState[side];
+    return refreshScoreMeta(); }
   if (d.toggle) {
     const id = d.toggle;
-    return mutate(s => { if (!s) return; s.players[id].active = !s.players[id].active; return replan(s, { includeCurrent: !anyScore(s.rounds) }); },
-      S.players[id].active ? `${S.players[id].name} is out. Rounds re-planned.` : `${S.players[id].name} is back in.`);
+    if (!S?.players[id]) return;
+    if (S.players[id].active) return openSheet({ type: 'confirm-left', pid: id }); // one stray tap shouldn't move everyone
+    return setHere(id, true);
   }
-  if (d.liveWinBy) { const w = +d.liveWinBy === 1 ? 1 : 2; return mutate(s => { if (!s) return; s.winBy = w; return s; }, `Games are now win by ${w}`); }
-  if (d.liveCourts) return mutate(s => { if (!s) return; s.courts = +d.liveCourts; return replan(s, { includeCurrent: !anyScore(s.rounds) }); }, 'Courts updated');
+  if (d.liveWinBy) { const w = +d.liveWinBy === 1 ? 1 : 2; if (w === winByOf(S)) return; return mutate(s => { if (!s) return; s.winBy = w; return s; }, `Games are now win by ${w}`); }
+  if (d.liveCourts) {
+    const c = +d.liveCourts;
+    if (!S || c === S.courts) return;
+    return replanGame(s => { s.courts = c; }, `${c} court${c === 1 ? '' : 's'} from the next round`);
+  }
 
   switch (d.act) {
     case 'close': return closeSheet();
@@ -1406,8 +1659,9 @@ document.addEventListener('click', e => {
       return;
     }
     case 'start': return startGame();
-    case 'reshuffle': return mutate(s => (s ? replan(s, { includeCurrent: !anyScore(s.rounds) }) : undefined), 'Rounds reshuffled');
-    case 'reshuffle-current': return mutate(s => (s ? replan(s, { includeCurrent: true }) : undefined), 'Round reshuffled');
+    case 'reshuffle': return replanGame(() => {}, 'Rounds reshuffled', { includeCurrent: !anyScore(S.rounds) });
+    case 'reshuffle-current': return replanGame(() => {}, 'Round reshuffled', { includeCurrent: true });
+    case 'left-yes': { const id = sheetState?.pid; closeSheet(); return S?.players[id] && setHere(id, false); }
     case 'end': return openSheet({ type: 'confirm-end' });
     case 'options': return openSheet({ type: 'options' });
     case 'who': sheetState = null; return openSheet({ type: 'me' });
@@ -1416,7 +1670,7 @@ document.addEventListener('click', e => {
       const el = $('#me-name'); el?.focus(); el?.select();
       return;
     }
-    case 'none-in': draft.names = []; addHint = null; return render();
+    case 'none-in': draft.names = []; addHint = null; return render(true);
     case 'alerts-on': return enableAlerts();
     case 'alerts-off': return runAlert(async () => { await push.disable(store); toast('Alerts turned off on this phone'); });
     case 'alerts-mute': return runAlert(async () => { await push.setMuted(store, alertStatus !== 'muted'); toast(alertStatus === 'muted' ? 'Alerts back on' : 'Alerts muted on this phone'); });
@@ -1424,18 +1678,25 @@ document.addEventListener('click', e => {
       const r = await push.sendTest(10);
       toast(!r.ok ? 'Could not send a test alert' : r.delayed ? 'Lock your phone now. Test alert in about 10 seconds' : 'Test alert sent');
     });
-    case 'restart': closeSheet(); return mutate(s => {
-      if (!s) return;
-      s.rounds = [];
-      s.createdAt = Date.now();
-      for (const p of Object.values(s.players)) p.active = p.active !== false;
-      return replan(s, { includeCurrent: true });
-    }, 'Fresh start, same crew').then(() => { tab = 'live'; window.scrollTo(0, 0); render(true); });
-    case 'end-yes': {
+    case 'restart': {
       closeSheet();
-      const id = gameId;
+      if (notLive()) return;
+      const at = Date.now();
+      dropPending(gameId);
+      return replanGame(s => {
+        if (s.createdAt === at) return;
+        s.rounds = []; s.createdAt = at;
+        for (const p of Object.values(s.players)) p.active = p.active !== false;
+      }, 'Fresh start, same crew', { includeCurrent: true }).then(() => { tab = 'live'; window.scrollTo(0, 0); render(true); });
+    }
+    case 'end-yes': {
+      const recap = recapOf(S), id = gameId;
+      closeSheet();
+      dropPending(id);
       openGame(null);
-      return clearGame(id).then(() => toast('Game ended. See you next time!')).catch(() => toast('Could not save. Check your connection.'));
+      tab = 'home'; render(true); window.scrollTo(0, 0);
+      if (recap) openSheet({ type: 'recap', recap });
+      return slowNote(clearGame(id)).then(() => { if (!recap) toast('Game ended. See you next time!'); }).catch(() => toast(SAVE_FAILED));
     }
     case 'start-page': screen = { kind: 'start' }; window.scrollTo(0, 0); return render(true);
     case 'lobby': screen = null; tab = 'home'; window.scrollTo(0, 0); return render(true);
@@ -1443,11 +1704,9 @@ document.addEventListener('click', e => {
       draft.location = homePlace(); draft.winBy = 2; placeOpen = false; window.scrollTo(0, 0); return render(true);
     case 'share': return shareGame();
     case 'save-score': return saveScore();
-    case 'clear-score': {
-      const { ri, gi } = sheetState; closeSheet();
-      return G.setPath(`rounds/${ri}/games/${gi}/score`, null).then(() => { toast('Score cleared'); push.nudge(gameId); })
-        .catch(() => toast(denied()));
-    }
+    case 'clear-score': return patchGame({ score: null, skipped: null }, 'Score cleared');
+    case 'skip-game': return patchGame({ score: null, skipped: true }, 'Game skipped. It won\'t count');
+    case 'unskip': return patchGame({ score: null, skipped: null }, 'Back on');
   }
 });
 
@@ -1541,12 +1800,78 @@ async function shareGroup(g) {
 function saveScore() {
   const { ri, gi, a, b, force } = sheetState;
   if (a == null || b == null) return;
-  if (scoreProblem(a, b) && !force) { sheetState.force = true; return renderSheet(); }
-  const score = { a, b, at: Date.now(), ...(me ? { by: me } : {}) };
+  const problem = scoreProblem(a, b);
+  if (problem === TIE) return refreshScoreMeta(); // the note says why; a tie is never saved
+  if (problem && !force) { sheetState.force = true; return refreshScoreMeta(); }
+  patchGame({ score: { a, b, at: Date.now(), ...(me ? { by: me } : {}) }, skipped: null }, 'Score saved');
+}
+
+// ---------- Scores waiting to send ----------
+// A score is kept on this phone until the database confirms it. With no signal it still shows (marked "Waiting for
+// signal"), survives closing the app, and goes out the next time the game loads.
+// Entries: "<game>:<round>:<court index>" -> { patch, sig, at, day }. sig is who was playing, so a score never
+// lands on a game that has since been given to other people.
+const PENDING_KEY = 'dinkduck.pending';
+const sigOf = g => `${[...g.a].sort().join('+')}|${[...g.b].sort().join('+')}`;
+const savePending = () => { try { localStorage.setItem(PENDING_KEY, JSON.stringify(pending)); } catch {} };
+function unsent(ri, gi) { return !!pending[`${gameId}:${ri}:${gi}`]?.slow; }
+function dropPending(id) { for (const k of Object.keys(pending)) if (k.startsWith(id + ':')) delete pending[k]; savePending(); }
+const pendingFor = id => Object.entries(pending).filter(([k]) => k.startsWith(id + ':'))
+  .map(([key, item]) => { const [, ri, gi] = key.split(':').map(Number); return { key, item, ri, gi }; });
+function applyPatch(g, patch) {
+  g.score = patch.score || null;
+  if (patch.skipped) g.skipped = true; else delete g.skipped;
+}
+// Put this phone's unsent scores on top of the game it just received.
+function withPending(s, id) {
+  for (const { item, ri, gi } of pendingFor(id)) {
+    const g = s.rounds[ri]?.games[gi];
+    if (g && sigOf(g) === item.sig) applyPatch(g, item.patch);
+  }
+  return s;
+}
+// Save one game's result from the open score sheet.
+function patchGame(patch, msg) {
+  const { ri, gi, sig } = sheetState;
+  const g = S?.rounds?.[ri]?.games?.[gi];
+  if (!g) return closeSheet();
+  if (sig && sigOf(g) !== sig) { closeSheet(); return toast('That game just changed. Tap it again to enter the score.'); }
+  const key = `${gameId}:${ri}:${gi}`;
+  pending[key] = { patch, sig: sigOf(g), at: Date.now(), day: today() };
+  savePending();
+  applyPatch(g, patch);
   closeSheet();
-  G.setPath(`rounds/${ri}/games/${gi}/score`, score)
-    .then(() => { toast('Score saved'); extendSoon(); push.nudge(gameId); })
-    .catch(() => toast(denied()));
+  render(true);
+  sendPending(key, msg);
+}
+function sendPending(key, msg) {
+  const item = pending[key], [id, ri, gi] = key.split(':');
+  if (!item || sending.get(key) === item) return;
+  sending.set(key, item);
+  const slow = setTimeout(() => {
+    if (pending[key] !== item) return;
+    item.slow = true; render();
+    toast('Saved on this phone. It sends when you have signal.');
+  }, 2500);
+  const over = () => {
+    clearTimeout(slow);
+    if (sending.get(key) === item) sending.delete(key);
+    if (pending[key] !== item) return false; // edited again since; that one reports for itself
+    delete pending[key]; savePending();
+    return true;
+  };
+  store.update(`games/${id}/rounds/${ri}/games/${gi}`, item.patch)
+    .then(() => { if (over()) { if (msg) toast(msg); if (id === gameId) { render(); extendSoon(); } push.nudge(id); } })
+    .catch(() => { if (over()) { toast(denied()); if (id === gameId) reloadGame(); } });
+}
+// The game has loaded: send what was left from last time, unless someone has entered that score since.
+function flushPending(id, s) {
+  for (const { key, item, ri, gi } of pendingFor(id)) {
+    if (sending.get(key) === item) continue;
+    const g = s.rounds[ri]?.games[gi];
+    if (!g || sigOf(g) !== item.sig || (g.score?.at || 0) > item.at) { delete pending[key]; savePending(); continue; }
+    sendPending(key, 'Your saved score was sent');
+  }
 }
 const denied = () => (navigator.onLine === false ? 'Could not save. Check your connection.' : 'Could not save. Only players in this game can enter scores.');
 
@@ -1613,6 +1938,7 @@ document.addEventListener('change', e => {
   if (i != null) renameCourt(+i, e.target.value);
 });
 document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && sheetState) return closeSheet();
   const ds = e.target.dataset || {};
   if (e.key === 'Enter' && (ds.courtRename != null || ds.gameRename !== undefined || ds.draftName !== undefined || ds.groupName !== undefined || ds.filter !== undefined)) e.target.blur();
 });
@@ -1691,19 +2017,23 @@ document.addEventListener('submit', e => {
   }
 });
 
+// Marks someone here or gone. Their id is fixed up front so the change can be repeated safely.
+function setHere(id, here) {
+  const who = S.players[id].name;
+  return replanGame(s => { if (s.players[id]) s.players[id].active = here; }, here ? `${who} is back in` : `${who} is out. Later rounds re-planned`);
+}
 function lateAdd(add) {
-    mutate(s => {
-      if (!s) return;
-      let order = Object.keys(s.players).length;
-      for (const n of add) {
-        const existing = Object.values(s.players).find(p => sameName(p.name, n));
-        if (existing) existing.active = true; else s.players[uid() + order] = { name: n, active: true, order: order++ };
-      }
-      return replan(s, { includeCurrent: !anyScore(s.rounds) });
-    }, `${add.join(', ')} added to the rotation`);
+  const fresh = add.map(n => ({ n, id: uid() + Date.now().toString(36) }));
+  return replanGame(s => {
+    let order = Object.keys(s.players).length;
+    for (const { n, id } of fresh) {
+      const existing = Object.values(s.players).find(p => sameName(p.name, n));
+      if (existing) existing.active = true; else s.players[id] = { name: n, active: true, order: order++ };
+    }
+  }, `${add.join(', ')} added. In from the next round`);
 }
 
-document.addEventListener('focusout', () => setTimeout(() => { if (pendingRender && !(document.activeElement?.tagName === 'INPUT' && $('#view').contains(document.activeElement))) render(); }, 0));
+document.addEventListener('focusout', () => setTimeout(() => { if (pendingRender) render(); }, 0));
 
 // ---------- Midnight reset ----------
 function checkDay() {
@@ -1727,32 +2057,45 @@ function setUrlGame(id) {
   const u = new URL(location.href);
   if (id) u.searchParams.set('game', id); else u.searchParams.delete('game');
   u.searchParams.delete('code'); // links from the short-lived game-code version
-  history.replaceState(null, '', u);
+  history.replaceState(history.state, '', u);
 }
 function openGame(id) {
   if (unwatchGame) { unwatchGame(); unwatchGame = null; }
   if (unwatchAccess) { unwatchAccess(); unwatchAccess = null; }
   access = {}; claimTried = null;
   gameId = id || null;
-  S = null; hadSession = false;
+  S = null; hadSession = false; liveSeen = false; lastRaw = null;
+  const snap = gameId && !isLocal() ? loadSnap(gameId) : null;
+  if (snap) { S = snap.s; access = snap.access; }
   setUrlGame(gameId);
   try { if (gameId) localStorage.setItem(GAME_KEY, JSON.stringify({ id: gameId, day: today() })); else localStorage.removeItem(GAME_KEY); } catch {}
-  if (!gameId) return;
+  if (!gameId) { clearSnap(); return; }
   push.refresh(store, me, gameId);
   const watching = gameId;
   let seen = false;
   unwatchGame = store.watch(`games/${watching}`, raw => {
     if (watching !== gameId) return;
     const s = normalize(raw ? structuredClone(raw) : null);
+    const had = S;
     S = s && s.day === today() ? s : null;
     if (!S) {
       if (s && mayClear(s)) store.transact(`games/${watching}`, cur => (cur && cur.day !== today() ? null : undefined)).catch(() => {});
-      toast(seen ? 'That game has ended' : 'That game isn\'t running anymore');
+      const recap = recapOf(had);
+      dropPending(watching);
       openGame(null);
-      tab = 'home';
-      return render(true);
+      tab = 'home'; screen = null;
+      if (sheetState) closeSheet();
+      render(true);
+      // The organizer ended it: everyone still here gets the final standings.
+      if (recap) openSheet({ type: 'recap', recap }); else toast(seen ? 'That game has ended' : 'That game isn\'t running anymore');
+      return;
     }
-    seen = true;
+    seen = true; lastRaw = raw;
+    flushPending(watching, S);
+    withPending(S, watching);
+    const first = !liveSeen; liveSeen = true;
+    if (first && snap) hadSession = true;
+    saveSnap();
     const changedShape = !hadSession; hadSession = true;
     watchAccess();
     claimSelf();
@@ -1760,6 +2103,8 @@ function openGame(id) {
     extendSoon();
   });
 }
+// Go back to what the database has, after a save was turned down.
+function reloadGame() { if (!lastRaw) return; S = withPending(normalize(structuredClone(lastRaw)), gameId); render(true); }
 async function shareGame() {
   const url = new URL(location.href);
   url.search = ''; url.hash = '';
@@ -1785,16 +2130,25 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
   try { last = JSON.parse(localStorage.getItem(GAME_KEY) || 'null'); } catch {}
   const start = fromUrl && /^[\w-]{4,40}$/.test(fromUrl) ? fromUrl : last && last.day === today() ? last.id : null;
   // Draw the screen we're heading for now, not after the connection is set up. Taps wait for the store.
-  if (start && !groupFromUrl) { gameId = start; tab = 'live'; }
-  document.body.inert = true;
+  if (start && !groupFromUrl) {
+    gameId = start; tab = 'live';
+    const snap = loadSnap(start);
+    if (snap) { S = snap.s; access = snap.access; }
+  }
+  document.body.inert = true; // only while the app's own files load; it never waits for the network to sign in
   render();
   try { store = await createStore(); } finally { document.body.inert = false; }
   try { localStorage.removeItem('dinkduck.roster'); localStorage.removeItem('dinkduck.groups'); } catch {} // old saved-names list (this device only mode)
   const sync = $('#sync');
-  store.onConnection(on => { sync.className = 'dot ' + (store.mode === 'local' ? '' : on ? 'on' : 'off'); sync.title = store.mode === 'local' ? 'This device only' : on ? 'Live' : 'Offline'; });
+  let offTimer;
+  store.onConnection(on => { sync.className = 'dot ' + (store.mode === 'local' ? '' : on ? 'on' : 'off'); sync.title = store.mode === 'local' ? 'This device only' : on ? 'Live' : 'Offline';
+    clearTimeout(offTimer);
+    if (on) { if (offline) { offline = false; render(); } } else offTimer = setTimeout(() => { offline = true; render(); }, 4000); });
+  store.onAuth(() => { watchAccess(); claimTried = null; claimSelf(); render(); });
   store.watch('games', v => { games = v || {}; cleanupOldGames(); if (!S || tab === 'live' || tab === 'home') render(); });
   openGame(groupFromUrl ? null : start);
   if (gameId) tab = 'live';
+  booted = true;
   render();
   if (groupFromUrl) openSheet({ type: 'import', group: groupFromUrl });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

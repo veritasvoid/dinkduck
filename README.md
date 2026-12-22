@@ -20,7 +20,13 @@ The line under the name on the home screen changes every 15 minutes; edit the li
   shows who entered it. Everyone can still watch. See "Who can change what" below
 - 1 to 4 courts. Fair rotation: sit-outs spread evenly, no repeat partners when possible, opponents balanced
   (9 players on 2 courts over 9 rounds gets the perfect schedule)
-- Late arrivals and early leavers re-plan only the rounds that haven't started
+- Late arrivals, early leavers and court changes re-plan only the rounds that haven't started. The round on court stays
+  (if someone in it leaves, a player sitting out steps in). "Reshuffle" in Game options is the way to change it on purpose
+- A game that can't be finished can be skipped from its score sheet; it counts for nobody. Ties can't be saved
+- Weak signal: the app opens from its saved copy, shows the last version of your game, and keeps scores on the phone
+  (marked "Waiting for signal") until they're sent, even if the app is closed in between. Adding players, courts and
+  reshuffles need the live game
+- Ending the day shows everyone the final standings before the game is gone
 - My groups: each organizer keeps their own groups on their phone (Barney Farms, Greg's Frontier crew...).
   Tap Start a game, then your group, tick who's here, Start. A group remembers its usual place and courts and who
   played last. Newcomers can be added on the spot, and the rest of the group shows as one-tap late arrivals.
@@ -51,8 +57,9 @@ The line under the name on the home screen changes every 15 minutes; edit the li
 ## Files
 
 Plain static files, no build step. `scheduler.js` is the rotation logic, `app.js` the screens,
+`planner.js` runs it in the background so the screen never freezes,
 `motion.js` the button animations (tab and switch highlights that glide, on/off knobs that stretch),
-`store.js` the sync layer and anonymous sign-in, `push.js` the alerts on the phone, `config.js` the Firebase and push settings.
+`fonts/` Inter and Bricolage Grotesque (Open Font License), `store.js` the sync layer and anonymous sign-in, `push.js` the alerts on the phone, `config.js` the Firebase and push settings.
 `vendor/firebase.js` is Firebase 13.5.1 (app, database, auth) bundled with esbuild.
 `worker/push-worker.js` is the Cloudflare Worker that sends the alerts (not used by GitHub Pages).
 
@@ -143,4 +150,6 @@ If a locked phone still shows the banner with no sound:
 Push these files to the root of a public repo, then Settings > Pages > Deploy from branch > `main` / root.
 
 ## Shipping an update
-Bump the `?v=` number in index.html, app.js (which loads motion.js), store.js, push.js and sw.js (and the cache name in sw.js) so phones pick up the new files.
+Bump the `?v=` number of every changed file wherever it's mentioned (index.html, app.js, planner.js, store.js, push.js, sw.js), and
+always bump the cache name in sw.js. Phones keep saved copies of everything but the page itself, so a file changed without
+a new number won't be picked up.
