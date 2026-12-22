@@ -333,9 +333,6 @@ nav.tabs .glide { border-radius: 28px; }
   background: var(--paper); box-shadow: var(--press-sm); border-radius: 18px; padding: 0;
 }
 .score-ctl input:focus { box-shadow: var(--press-sm), 0 0 0 2px var(--acc); }
-.quick { display: flex; gap: 10px; }
-.quick button { flex: 1; min-width: 0; min-height: 44px; padding: 0 8px; border-radius: 22px; background: var(--paper); box-shadow: var(--raise-sm); font-weight: 700; font-size: max(12px, calc(13px * var(--ts))); }
-.quick button:active { box-shadow: var(--press-sm); }
 
 .toast {
   position: fixed; left: 50%; top: calc(76px + var(--safe-t)); transform: translate(-50%, -16px);

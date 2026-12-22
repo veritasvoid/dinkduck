@@ -1015,7 +1015,6 @@ function renderSheet() {
           <div class="score-ctl"><button data-bump="${side}:-1" aria-label="Minus one">−</button><input data-side="${side}" inputmode="numeric" pattern="[0-9]*" value="${sheetState[side] ?? ''}" placeholder="0" aria-label="Score"><button data-bump="${side}:1" aria-label="Plus one">+</button></div>
         </div>`).join('')}
       </div>
-      <div class="quick" style="margin-top:12px"><button data-eleven="a">Top team won 11-…</button><button data-eleven="b">Bottom team won 11-…</button></div>
       <div id="score-problem">${problemHtml(problem, forcing)}</div>
       <div class="stack" style="margin-top:24px">
         <button class="btn" id="save-score" data-act="save-score" ${a == null || b == null ? 'disabled' : ''}>${forcing && problem ? 'Save anyway' : 'Save score'}</button>
@@ -1362,15 +1361,6 @@ document.addEventListener('click', e => {
     return openSheet(canScore() ? { type: 'score', ri, gi } : { type: 'locked' });
   }
   if (d.bump) { const [side, by] = d.bump.split(':'); sheetState[side] = Math.max(0, Math.min(99, (sheetState[side] ?? 0) + +by)); sheetState.force = false; return renderSheet(); }
-  if (d.eleven) {
-    const w = d.eleven, l = w === 'a' ? 'b' : 'a';
-    sheetState[w] = 11;
-    if (sheetState[l] == null || sheetState[l] > 9) sheetState[l] = 9;
-    sheetState.force = false;
-    renderSheet();
-    const el = $(`#sheet input[data-side="${l}"]`); if (el) { el.focus(); el.select(); }
-    return;
-  }
   if (d.toggle) {
     const id = d.toggle;
     return mutate(s => { if (!s) return; s.players[id].active = !s.players[id].active; return replan(s, { includeCurrent: !anyScore(s.rounds) }); },
