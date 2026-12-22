@@ -19,6 +19,7 @@ function spring(stiffness, damping, ms) {
   return out;
 }
 const GLIDE_MS = 500, KNOB_MS = 550;
+const MAX_STRETCH = 1.3; // more than this and the pill's round ends look squashed
 const LEAD = spring(430, 36, GLIDE_MS), TRAIL = spring(200, 26, GLIDE_MS);
 const KNOB = spring(420, 24, KNOB_MS);
 
@@ -43,9 +44,12 @@ function runPill(track, run) {
   pill.setAttribute('aria-hidden', 'true');
   track.append(pill);
   track.classList.add('gliding');
+  // Laid out once at its final spot, then only moved and stretched, so the phone's graphics chip does the work.
+  const { to } = run, w = to.r - to.l;
+  Object.assign(pill.style, { left: `${to.l}px`, top: `${to.t}px`, width: `${w}px`, height: `${to.h}px` });
   const anim = pill.animate(LEAD.map((_, i) => {
-    const p = pillAt(run, i);
-    return { left: `${p.l}px`, width: `${Math.max(0, p.r - p.l)}px`, top: `${p.t}px`, height: `${p.h}px` };
+    const p = pillAt(run, i), x = (p.l + p.r) / 2 - (to.l + to.r) / 2;
+    return { transform: `translate(${x.toFixed(2)}px, ${(p.t - to.t).toFixed(2)}px) scaleX(${Math.min(MAX_STRETCH, (p.r - p.l) / w).toFixed(3)})` };
   }), { duration: GLIDE_MS, fill: 'forwards' });
   anim.currentTime = performance.now() - run.start; // picks up where it was if the screen was redrawn mid-glide
   anim.onfinish = () => { if (pill.isConnected) { pill.remove(); track.classList.remove('gliding'); } };

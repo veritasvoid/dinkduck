@@ -59,6 +59,7 @@ function json(body, status, headers) {
 // ---------- Game logic ----------
 const arr = v => (v == null ? [] : Array.isArray(v) ? v : Object.keys(v).sort((a, b) => a - b).map(k => v[k]));
 const isScored = g => g?.score && Number.isInteger(g.score.a) && Number.isInteger(g.score.b);
+const isDone = g => isScored(g) || g?.skipped === true; // skipped games don't count and don't hold up the round
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const lower = s => String(s || '').trim().toLowerCase();
 const join = names => (names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names.at(-1));
@@ -67,7 +68,7 @@ const join = names => (names.length < 2 ? names.join('') : names.slice(0, -1).jo
 export function roundAssignments(session) {
   const players = session.players || {};
   const rounds = arr(session.rounds).map(r => ({ games: arr(r?.games).map(g => ({ ...g, a: arr(g.a), b: arr(g.b) })), byes: arr(r?.byes) }));
-  const ri = rounds.findIndex(r => r.games.some(g => !isScored(g)));
+  const ri = rounds.findIndex(r => r.games.some(g => !isDone(g)));
   if (ri === -1) return null;
   const r = rounds[ri];
   const nm = id => players[id]?.name || '?';

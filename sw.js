@@ -1,10 +1,15 @@
-// Network first so everyone gets the latest version; the cache only covers being offline.
-const CACHE = 'dinkduck-v45';
-const SHELL = ['./', 'index.html', 'styles.css?v=35', 'app.js?v=38', 'motion.js?v=1', 'theme.js?v=15', 'lines.js?v=4', 'scheduler.js?v=12', 'store.js?v=13', 'push.js?v=13', 'config.js?v=11', 'vendor/firebase.js?v=11',
+// Opening the app: ask the network for the page, but only for a moment. On a weak signal the saved copy opens instead.
+// Everything else (scripts, styles, fonts, logos) comes from the saved copy straight away. Those are saved together
+// as one set each time CACHE changes, so bump it with every update (see README > Shipping an update).
+const CACHE = 'dinkduck-v46';
+const PAGE_WAIT = 2500;
+const SHELL = ['index.html', 'styles.css?v=36', 'app.js?v=39', 'motion.js?v=2', 'theme.js?v=15', 'lines.js?v=4', 'scheduler.js?v=13', 'planner.js?v=1', 'store.js?v=14', 'push.js?v=13', 'config.js?v=11', 'vendor/firebase.js?v=11',
+  'fonts/inter.woff2', 'fonts/inter-ext.woff2', 'fonts/bricolage.woff2',
   'manifest.webmanifest', 'icons/logo-light-512.webp', 'icons/logo-dark-512.webp', 'icons/logo-light-256.webp', 'icons/logo-dark-256.webp', 'icons/logo-256.png', 'icons/icon-192.png', 'icons/apple-touch-icon.png?v=2'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // 'reload' skips the browser's own cache, so a new set never picks up an old page.
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
@@ -12,19 +17,17 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  // Only a page load may fall back to index.html: handing that to an image or script would break it.
-  const saved = () => caches.match(e.request).then(r => r || (e.request.mode === 'navigate' ? caches.match('index.html') : undefined));
-  e.respondWith(
-    fetch(e.request, { cache: 'no-cache' })
-      .then(res => {
-        if (!res.ok) return saved().then(r => r || res); // a server hiccup: use the saved copy, and don't save the error
-        const copy = res.clone();
-        caches.open(CACHE).then(c => c.put(e.request, copy));
-        return res;
-      })
-      .catch(() => saved().then(r => r || Response.error()))
-  );
+  e.respondWith(e.request.mode === 'navigate' ? page(e.request) : file(e.request));
 });
+async function page(req) {
+  const saved = await caches.match('index.html');
+  const net = fetch(req, { cache: 'no-cache' }).then(res => (res.ok || !saved ? res : saved));
+  if (!saved) return net;
+  return Promise.race([net.catch(() => saved), new Promise(r => setTimeout(r, PAGE_WAIT, saved))]);
+}
+async function file(req) {
+  return (await caches.match(req)) || fetch(req, { cache: 'no-cache' });
+}
 
 // Round alerts sent by the push Worker. Ask for the full alert: sound, vibration (Android) and a
 // fresh buzz even when it replaces an earlier alert with the same tag. The phone's own settings still
