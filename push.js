@@ -68,14 +68,6 @@ export async function enable(store, name, game) {
   return save(store, sub, name);
 }
 
-export async function disable(store) {
-  const sub = await currentSub();
-  if (!sub) return;
-  const key = await subKey(sub.endpoint);
-  await store.put(`push/subs/${key}`, null).catch(() => {});
-  await sub.unsubscribe();
-}
-
 export async function setMuted(store, muted) {
   try { if (muted) localStorage.setItem(MUTE_KEY, '1'); else localStorage.removeItem(MUTE_KEY); } catch {}
   const sub = await currentSub();

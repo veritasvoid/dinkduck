@@ -50,8 +50,8 @@ The line under the name on the home screen changes every 15 minutes; edit the li
 - No saved player list: the organizer types who's playing for each game. Names stay with that game until it ends or
   clears at midnight, and nothing is kept for next time. Two players can't share a name in one game; the app asks
   for a last initial instead ("Mike B")
-- Round alerts: "You're up on Court 2 with X vs. Y and Z" or "You're sitting this round", with a bell to mute.
-  To switch them off for everyone, set `enabled: false` in `PUSH_CONFIG` (`config.js`): no bell, nothing in settings and
+- Round alerts: "You're up on Court 2 with X vs. Y and Z" or "You're sitting this round", with a bell beside the settings button to turn them on and off.
+  To switch them off for everyone, set `enabled: false` in `PUSH_CONFIG` (`config.js`): no bell and
   nothing sent. Phones that signed up stay signed up, so setting it back to `true` brings alerts back as they were
 - Dark mode (Auto / Light / Dark, per phone). Auto follows the phone if it switches light/dark on its own, otherwise it goes dark from sunset to sunrise (worked out from the time zone, no location prompt)
 - Text size (Small / Normal / Large, per phone) in settings. In `styles.css` every text size is its Normal size times `--ts`,
@@ -131,11 +131,11 @@ nothing is sent until step 4.
    Opening the Worker's URL should show `{"ok":true,"service":"dinkduck-push"}`.
 4. **Connect.** Put the Worker URL in `config.js` > `PUSH_CONFIG.workerUrl`, bump the versions (below) and push.
 5. **Phones.** iPhone (iOS 16.4+): Share > Add to Home Screen, open the app from the home screen,
-   pick your name, tap the bell, Turn on alerts. Android: same from Chrome. "Send me a test alert" checks it.
+   pick your name, tap the bell and allow notifications. Android: same from Chrome. "Send me a test alert", shown right after, checks it.
 
 How it works: when someone saves a score or starts a game, the app pings the Worker with the game id.
 The Worker reads that game, and alerts only players in it whose court or sit-out changed. Calling it
-twice does nothing extra. The bell mutes alerts on that phone until it's tapped again.
+twice does nothing extra. The bell turns alerts off on that phone until it's tapped again.
 
 ### No sound on alerts
 
