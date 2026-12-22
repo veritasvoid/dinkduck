@@ -4,6 +4,7 @@
 (function () {
   var EVERY = 15 * 60 * 1000;
   var LINES = [
+    'Dedicated to Greg, who has lost points to inanimate objects.',
     'Greg called it out. The ball was still in the air.',
     'Greg says he\'s a 4.0. Greg also says he\'s five minutes away.',
     'Greg yelled “yours!” He was playing singles.',
