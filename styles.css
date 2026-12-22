@@ -330,10 +330,14 @@ nav.tabs .glide { border-radius: 28px; }
 .seg.short .glide { border-radius: 14px; }
 
 /* Bottom sheet */
-/* The dimming fades its color, not its opacity. iPhones tint the strip behind the clock with this layer's background
-   color and ignore its opacity, so an opacity fade left that strip gray after the page had cleared. */
-.scrim { position: fixed; inset: 0; background-color: rgba(21, 23, 26, 0); z-index: 40; transition: background-color 0.24s; }
-.scrim.show { background-color: rgba(21, 23, 26, 0.4); }
+/* iPhones paint the strip behind the clock themselves: one flat color, picked at moments we don't control. So the
+   dimming never touches that edge. It starts from nothing at the top and deepens on the way down, which matches the
+   strip whenever it's painted. Keep it free of a background-color, because that is what the strip would copy. */
+.scrim {
+  position: fixed; inset: 0; z-index: 40; opacity: 0; transition: opacity 0.24s;
+  background: linear-gradient(to bottom, rgba(21, 23, 26, 0) var(--safe-t), rgba(21, 23, 26, 0.05) calc(var(--safe-t) + 24px), rgba(21, 23, 26, 0.17) calc(var(--safe-t) + 64px), rgba(21, 23, 26, 0.32) calc(var(--safe-t) + 120px), rgba(21, 23, 26, 0.4) calc(var(--safe-t) + 180px));
+}
+.scrim.show { opacity: 1; }
 .sheet {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
   background: var(--paper); border-radius: 32px 32px 0 0; box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.18), 0 240px 0 0 var(--paper); /* the second is ground below the screen's edge, seen while the sheet changes height */
