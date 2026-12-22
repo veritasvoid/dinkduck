@@ -1312,7 +1312,7 @@ function openSheet(state) {
   const sh = $('#sheet'), sc = $('#scrim');
   sh.hidden = sc.hidden = false;
   // The phone has to have seen it closed first, or it snaps open instead of sliding.
-  getComputedStyle(sh).transform; getComputedStyle(sc).backgroundColor;
+  getComputedStyle(sh).transform; getComputedStyle(sc).opacity;
   sh.classList.add('show'); sc.classList.add('show');
   trackBack();
 }
@@ -1325,7 +1325,7 @@ function closeSheet() {
   setTimeout(() => { if (!sheetState) { sh.hidden = sc.hidden = true; sh.innerHTML = ''; } }, 320);
   if (pendingRender) render();
 }
-// Take the dimming away the moment it has faded, not when the sheet is done sliding, so the strip behind the clock clears with the page.
+// Take the dimming away the moment it has faded, not when the sheet is done sliding, so taps reach the page right away.
 $('#scrim').addEventListener('transitionend', () => { if (!sheetState) $('#scrim').hidden = true; });
 // Put the cursor in a box straight from the tap, or iPhones won't bring up the keyboard. The sheet is still on its way
 // up, so the page mustn't scroll to where the box is right now.
@@ -1361,15 +1361,15 @@ const recapHtml = r => `<div class="card recap"><ol>${r.rows.map((x, i) => `<li>
     last = { y, now, v: last ? (y - last.y) / Math.max(1, now - last.now) : 0 };
     dy = Math.max(0, y);
     sh.style.transform = `translateY(${dy}px)`;
-    sc.style.backgroundColor = `rgba(21, 23, 26, ${(0.4 * Math.max(0, 1 - dy / tall)).toFixed(3)})`; // the page brightens as the sheet goes
+    sc.style.opacity = Math.max(0, 1 - dy / tall).toFixed(3); // the page brightens as the sheet goes
   }, { passive: false });
   const end = e => {
     from = null;
     if (!dragging) return;
     dragging = false;
     const flick = last && last.v > 0.5 && performance.now() - last.now < 80;
-    sh.getBoundingClientRect(); getComputedStyle(sc).backgroundColor; // so it carries on from where the finger left it
-    sh.classList.remove('dragging'); sc.classList.remove('dragging'); sh.style.transform = sc.style.backgroundColor = '';
+    sh.getBoundingClientRect(); getComputedStyle(sc).opacity; // so it carries on from where the finger left it
+    sh.classList.remove('dragging'); sc.classList.remove('dragging'); sh.style.transform = sc.style.opacity = '';
     if (e.type === 'touchend' && (dy > 110 || flick)) closeSheet();
   };
   sh.addEventListener('touchend', end); sh.addEventListener('touchcancel', end);
