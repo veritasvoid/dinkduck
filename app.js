@@ -155,7 +155,7 @@ let sheetState = null;
 let pendingRender = false;
 let me = (() => { try { return localStorage.getItem(ME_KEY) || ''; } catch { return ''; } })();
 const setMe = n => { me = n.trim().replace(/\s+/g, ' ').slice(0, 30); try { localStorage.setItem(ME_KEY, me); } catch {} };
-const isMe = id => !!id && id === iAm();
+const isMe = id => !!me && name(id).toLowerCase() === me.toLowerCase();
 const nm = id => (isMe(id) ? `<span class="me-name">${esc(name(id))}</span>` : esc(name(id)));
 let hadSession = false;
 let liveSeen = false;     // the real game has arrived, not just this phone's saved copy
@@ -222,119 +222,39 @@ const playerByName = n => S && Object.keys(S.players).find(id => sameName(S.play
 // Another phone already has this player's name in this game.
 const takenElsewhere = pid => !!pid && !!access.claims?.[pid] && access.claims[pid] !== myUid();
 
-// ---------- Which one are you? ----------
-// Which player this phone is, game by game. If its name matches one player and nobody else's is close, that's them.
-// Otherwise (no match, or a Tom and a Tom P) the app asks, and the answer is kept on this phone for that game:
-//   { <game id>: { day, pid } }         that player. linked: this phone got the link; shared: another phone has it, just follow along
-//   { <game id>: { day, out: [ids] } }  not on the list, which had these players on it
-const PICKS_KEY = 'dinkduck.picks';
-const loadPicks = () => { try { return obj(JSON.parse(localStorage.getItem(PICKS_KEY) || '{}')); } catch { return {}; } };
-let picks = loadPicks();
-let askedIn = null;       // the game this phone has been asked about since opening it, so closing the question is respected
-let letGo = false;        // the name was changed since, so an earlier link says nothing about who this is
-let alertsSaved = null;   // the game and name the alerts were last saved with
-function setPick(id, pick) {
-  picks = loadPicks(); // another tab may have added some
-  if (pick) picks[id] = { day: today(), ...pick }; else delete picks[id];
-  for (const k of Object.keys(picks)) if (picks[k]?.day !== today()) delete picks[k];
-  try { localStorage.setItem(PICKS_KEY, JSON.stringify(picks)); } catch {}
+// "Are you Tom or Tom P?" Asked once per game, when a player's name is close to this phone's but it isn't clear which
+// one it is. The answer becomes this phone's name.
+const ASKED_KEY = 'dinkduck.asked'; // the last game it was asked in
+function closeNames() {
+  if (!S || !me) return [];
+  try { if (localStorage.getItem(ASKED_KEY) === gameId) return []; } catch {}
+  const close = Object.values(S.players).map(p => p.name).filter(n => similar(n, me));
+  return close.length === 1 && sameName(close[0], me) ? [] : close;
 }
-// { pid } when it's clear, { ask: true } when it isn't, { out: true } for someone who said they're not on the list.
-function whoIn(id, players) {
-  const pick = picks[id];
-  if (pick?.pid && players[pick.pid]) return { pid: pick.pid };
-  let close = me ? Object.keys(players).filter(x => similar(players[x].name, me)) : [];
-  if (Array.isArray(pick?.out)) {
-    close = close.filter(x => !pick.out.includes(x)); // only someone added since can change that answer
-    if (!close.length) return { out: true };
-  }
-  return close.length === 1 && sameName(players[close[0]].name, me) ? { pid: close[0] } : { ask: true };
-}
-// This phone's player in the current game. While it isn't clear, a link made earlier in the game still counts.
-function iAm() {
-  if (!S) return null;
-  const w = whoIn(gameId, S.players);
-  return w.pid || (w.ask && !letGo && myPlayer()) || null;
-}
-const mustAsk = () => !!S && !!whoIn(gameId, S.players).ask;
-// Asks by itself once per visit, and only when nothing else is going on.
-const canAsk = () => booted && liveSeen && askedIn !== gameId && (isLocal() || access.loaded) && !screen && tab !== 'home' && !sheetState && !pressing && !typing() && mustAsk();
+const canAsk = () => booted && liveSeen && !screen && tab !== 'home' && !sheetState && !pressing && !typing() && closeNames().length > 0;
 let askSoon;
-function askWho() {
+function askWhich() {
   clearTimeout(askSoon);
-  if (canAsk()) askSoon = setTimeout(() => { if (canAsk()) openWho(); }, 350); // once the screen has finished sliding in
-}
-function openWho() { askedIn = gameId; openSheet({ type: 'whoami' }); }
-function pickPlayer(pid, shared = false) {
-  if (!S?.players[pid]) return;
-  setPick(gameId, { pid, ...(shared ? { shared: true } : myPlayer() === pid ? { linked: true } : {}) });
-  if (!me) setMe(name(pid));
-  pickChanged();
-  toast(`You're ${name(pid)} in this game`);
-}
-function pickNone() {
-  setPick(gameId, { out: Object.keys(S.players) });
-  pickChanged();
-  toast(canManage() ? 'Okay. If you\'re playing, add yourself on the Players tab.' : 'Okay, you\'re watching. If you\'re playing, ask the organizer to add you.');
-}
-function pickChanged() { letGo = false; claimTried = null; claimSelf(); closeSheet(); render(true); }
-// A new name in settings: work out again who that is in this game.
-function changeName(n) {
-  const same = sameName(n, me);
-  setMe(n);
-  if (same || !S) { syncAlerts(); return; }
-  setPick(gameId, null);
-  letGo = true; askedIn = claimTried = null;
-  claimSelf();
+  if (canAsk()) askSoon = setTimeout(() => { if (canAsk()) openSheet({ type: 'which', game: gameId, names: closeNames() }); }, 350); // once the screen has slid in
 }
 
-// The alert Worker finds each phone's player by name, so the name saved for alerts is the one this phone has in the
-// game it follows. With no such player it's the phone's own name (they may be added later), unless that name belongs
-// to somebody else here: then it's left empty, so nobody gets another player's alerts.
-function alertName() {
-  if (!S) return me;
-  const pid = iAm();
-  return pid ? name(pid) : playerByName(me) ? '' : me;
-}
-function syncAlerts() {
-  if (!S || !liveSeen || !(isLocal() || access.loaded)) return;
-  const n = alertName(), key = `${gameId}|${n}`;
-  if (key === alertsSaved) return;
-  alertsSaved = key;
-  push.refresh(store, n, gameId);
-}
-
-// Link this phone to its player, if no other phone has them. Runs whenever the game, the access list, the
-// phone's name or its answer to "Which one are you?" changes. Picking someone else moves the link.
+// Link this phone to the player with its name, if nobody else has. Runs whenever the game, the
+// access list or the phone's name changes. Picking another name moves the link.
 function claimSelf() {
-  linkPhone();
-  syncAlerts();
-}
-function linkPhone() {
   if (!S || !S.owner || isLocal() || !myUid() || !access.loaded) return;
-  const id = gameId, pick = picks[id];
-  if (pick?.pid) {
-    const blocked = !!access.blocked?.[myUid()];
-    // The organizer reset this phone, so that answer was wrong. Or another phone picked the same name a moment sooner.
-    if (pick.linked && blocked) { setPick(id, null); askedIn = null; }
-    else if (!pick.linked && !pick.shared && takenElsewhere(pick.pid)) {
-      setPick(id, null); askedIn = null;
-      toast(`Another phone just picked ${name(pick.pid)}`);
-    }
-  }
-  if (access.blocked?.[myUid()]) return;
-  const mine = iAm(), pid = takenElsewhere(mine) ? null : mine;
+  if (closeNames().length) return; // not before it's clear who this is
+  const pid = me ? playerByName(me) : null;
   const cur = myPlayer();
   if (pid === cur && (pid || !access.phones?.[myUid()])) return;
-  const key = `${id}:${pid}:${cur}`;
+  if (pid && takenElsewhere(pid)) return;
+  if (access.blocked?.[myUid()]) return;
+  const key = `${gameId}:${pid}:${cur}`;
   if (claimTried === key) return;
   claimTried = key;
   const up = { [`phones/${myUid()}`]: pid || null };
   if (cur && cur !== pid) up[`claims/${cur}`] = null;
   if (pid) up[`claims/${pid}`] = myUid();
-  store.update(`access/${id}`, up)
-    .then(() => { if (pid && picks[id]?.pid === pid) setPick(id, { ...picks[id], linked: true }); })
-    .catch(e => console.warn('could not link this phone', e));
+  store.update(`access/${gameId}`, up).catch(e => console.warn('could not link this phone', e));
 }
 function watchAccess() {
   if (unwatchAccess || !gameId || isLocal() || !myUid()) return;
@@ -349,10 +269,11 @@ function watchAccess() {
 }
 // What a phone that can't edit should be told.
 function lockedReason() {
-  const pid = iAm();
-  if (!pid) return mustAsk() ? 'Pick your name first, so the organizer can let you edit.' : 'You\'re not in this game, so you can watch but not edit.';
+  if (!me) return 'Pick your name (top right) so the organizer can let you edit.';
+  const pid = playerByName(me);
+  if (!pid) return `${me} isn't in this game, so you can watch but not edit.`;
   if (access.blocked?.[myUid()]) return 'The organizer unlinked this phone from this game, so you can watch but not edit.';
-  if (takenElsewhere(pid)) return `${name(pid)} is already linked to another phone in this game. If that isn't yours, ask the organizer to tap “Reset phone” next to your name in Game options.`;
+  if (takenElsewhere(pid)) return `${me} is already linked to another phone in this game. Ask the organizer to tap “Reset phone” next to your name.`;
   if (!isAllowed(pid)) return 'The organizer hasn\'t let you edit yet. They can do it in Game options on the Courts tab.';
   return 'Hang on, linking this phone…';
 }
@@ -435,14 +356,10 @@ function autoHint() {
 // Two names are the same player if they match ignoring capitals and extra spaces ("mike  b" = "Mike B").
 const sameName = (a, b) => normName(a) === normName(b);
 function normName(n) { return String(n ?? '').trim().replace(/\s+/g, ' ').toLowerCase(); }
-// Close enough that one could be the other: every word they both have starts the same way. "Tom" is close to "Tom P" and
-// "Tommy", "Tom P" to "Tom Parker", but "Tom P" isn't close to "Tom B".
-const nameWords = n => normName(n).normalize('NFD').replace(/\p{M}/gu, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+// Same first name, and nothing after it that differs: "Tom" is close to "Tom P", "Tom P" to "Tom Parker", not to "Tom B".
 function similar(a, b) {
-  if (sameName(a, b)) return true;
-  const x = nameWords(a), y = nameWords(b);
-  return !!x.length && !!y.length && x.slice(0, y.length).every((w, i) => w === y[i]
-    || ((i > 0 || Math.min(w.length, y[i].length) >= 3) && (w.startsWith(y[i]) || y[i].startsWith(w))));
+  const x = normName(a).split(' '), y = normName(b).split(' ');
+  return !!x[0] && x[0] === y[0] && x.slice(0, y.length).every((w, i) => w.startsWith(y[i]) || y[i].startsWith(w));
 }
 const dupeMsg = n => `There's already a ${n}. If this is someone else, add a last initial, like “${n} B”.`;
 function shortDate(d) {
@@ -729,7 +646,7 @@ function render(force = false) {
   if (sheetState && sheetState.type !== 'newp' && sheetState.type !== 'paste' && !(sheetState.type === 'options' && document.activeElement?.id === 'game-rename') && document.activeElement?.id !== 'me-name') renderSheet();
   fitBottomBar();
   trackBack();
-  askWho();
+  askWhich();
 }
 
 // Whatever floats at the bottom (the Start button or the tabs) sits on its own layer over the page.
@@ -800,7 +717,7 @@ function liveRow(g) {
   const players = Object.values(g.players);
   const here = players.filter(p => p.active !== false).length;
   const ci = currentIndex(g.rounds);
-  const mineHere = g.id === gameId && S ? iAm() : whoIn(g.id, g.players).pid;
+  const mineHere = me && players.some(p => sameName(p.name, me));
   const place = gamePlace(g);
   const bits = [`Round ${Math.min(ci + 1, Math.max(g.rounds.length, 1))}`, `${here} players`];
   // You're in it: say so. Following it on this phone without playing: you're watching.
@@ -994,12 +911,10 @@ function viewLive() {
   const r = rounds[ci];
   const upcoming = rounds.slice(ci + 1).map((x, k) => roundCard(x, ci + 1 + k, 'next')).join('');
   const done = rounds.slice(0, ci).map((x, k) => roundCard(x, k, 'past')).reverse().join('');
-  const mine = r.games.find(g => [...g.a, ...g.b].some(isMe));
-  const mineId = iAm();
-  const myLine = !mineId ? mustAsk() ? `<button class="note my-line" data-act="whoami"><b>Which one are you?</b> Tap to pick your name, so your games stand out.</button>`
-    : canManage() ? '' : `<button class="note my-line" data-act="whoami">You're watching. Playing after all? Tap to pick your name.</button>`
-    : mine ? `<div class="note my-line">${esc(name(mineId))}, you're on <b>Court ${mine.court}</b> this round.</div>`
-    : r.byes.some(isMe) ? `<div class="note my-line">${esc(name(mineId))}, you're sitting out this round.</div>` : '';
+  const mine = me && r.games.find(g => [...g.a, ...g.b].some(isMe));
+  const myLine = !me ? `<button class="note my-line" data-act="who">Tap to pick your name, so your games stand out. Your phone remembers it.</button>`
+    : mine ? `<div class="note my-line">${esc(me)}, you're on <b>Court ${mine.court}</b> this round.</div>`
+    : r.byes.some(isMe) ? `<div class="note my-line">${esc(me)}, you're sitting out this round.</div>` : '';
   // A full rotation is the one natural finish line: offer the organizer to end the day (once per rotation).
   const played = currentIndex(rounds);
   const rot = defaultRounds(activeIds(S).length, S.courts);
@@ -1393,15 +1308,6 @@ function editChip(id) {
   return `<button class="chip ${on ? 'sel' : 'ghost'} can-edit" data-allow="${esc(id)}" aria-pressed="${on}">${on ? '✓ Can edit' : 'Can edit'}</button>`;
 }
 
-// When everyone can edit there's no list of players in Game options, so a wrong name gets its own.
-function resetList(ids) {
-  const linked = ids.filter(id => takenElsewhere(id));
-  if (!linked.length) return '';
-  const open = !!sheetState.reset;
-  return `<button class="linkbtn reset-open" data-act="reset-list" aria-expanded="${open}">Someone picked the wrong name?</button>
-    ${open ? `<div class="card" style="margin-top:12px"><ul class="plist">${linked.map(id => `<li data-k="${id}"><span class="nm">${esc(name(id))}${editInfo(id)}</span></li>`).join('')}</ul></div>` : ''}`;
-}
-
 // The organizer's on/off switch, in Game options.
 function allowAllSwitch() {
   const all = access.allowAll === true;
@@ -1435,7 +1341,9 @@ function openSheet(state) {
   trackBack();
 }
 function closeSheet() {
+  const asked = sheetState?.type === 'which' && sheetState.game;
   sheetState = null;
+  if (asked) { try { localStorage.setItem(ASKED_KEY, asked); } catch {} claimSelf(); } // answered or closed: don't ask again
   const sh = $('#sheet'), sc = $('#scrim');
   if (sh.contains(document.activeElement)) document.activeElement.blur(); // the keyboard leaves with the sheet, not after it
   settling?.cancel();
@@ -1626,14 +1534,18 @@ function renderSheet() {
         <button class="btn" data-act="group-del-yes">Delete group</button>
         <button class="btn plain" data-act="close">Keep it</button>
       </div></div>`);
-  } else if (sheetState.type === 'whoami') {
-    if (!S) return closeSheet();
-    drawSheet(whoSheet());
+  } else if (sheetState.type === 'which') {
+    const { names } = sheetState, one = names.length === 1;
+    const list = one ? names[0] : `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`;
+    drawSheet(`<div class="wrap"><div class="grab"></div>
+      <div class="sheet-h"><div class="lg b">Are you ${esc(list)}?</div><button class="x" data-act="close" aria-label="Close">✕</button></div>
+      <div class="stack">${names.map(n => `<button class="btn" data-which="${esc(n)}">${one ? 'Yes, I\'m ' : ''}${esc(n)}</button>`).join('')}
+        <button class="btn plain" data-act="close">${one ? 'No' : names.length === 2 ? 'Neither' : 'None of these'}</button></div></div>`);
   } else if (sheetState.type === 'locked') {
     drawSheet(`<div class="wrap"><div class="grab"></div>
       <div class="sheet-h"><div><div class="lg b">Watching only</div></div><button class="x" data-act="close" aria-label="Close">✕</button></div>
       <p class="muted" style="margin-top:0">${esc(lockedReason())}</p>
-      <div class="stack">${iAm() ? '' : '<button class="btn" data-act="whoami">Pick your name</button>'}<button class="btn plain" data-act="close">OK</button></div></div>`);
+      <div class="stack">${me ? '' : '<button class="btn" data-act="who">Pick your name</button>'}<button class="btn plain" data-act="close">OK</button></div></div>`);
   } else if (sheetState.type === 'options') {
     if (!S || !canManage()) return closeSheet();
     const ci = currentIndex(S.rounds), org = isOrganizer();
@@ -1649,7 +1561,7 @@ function renderSheet() {
         <div class="card pad">${allowAllSwitch()}
           <p class="xs muted" style="margin:8px 0 0">${access.allowAll === true ? 'Every player can enter scores and change the lineup from their own phone.' : 'Or let just the players who run things edit.'} People not in the game can only watch. Only your phone can end or restart the game.</p>
         </div>
-        ${access.allowAll === true ? resetList(ids) : `<div class="card" style="margin-top:12px"><ul class="plist">${ids.map(id => `<li data-k="${id}"><span class="nm">${esc(name(id))}${editInfo(id)}</span>${editChip(id)}</li>`).join('')}</ul></div>`}
+        ${access.allowAll === true ? '' : `<div class="card" style="margin-top:12px"><ul class="plist">${ids.map(id => `<li data-k="${id}"><span class="nm">${esc(name(id))}${editInfo(id)}</span>${editChip(id)}</li>`).join('')}</ul></div>`}
       </section>` : ''}
       <section class="set">
         <label class="caps">Courts</label>
@@ -1707,7 +1619,6 @@ function renderSheet() {
         ${editing ? `<form class="field" data-form="me"><input id="me-name" name="n" data-me-name maxlength="30" placeholder="Type your name" value="${esc(me)}" aria-label="Your name" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button class="btn green" type="submit">Save</button></form>
         <div class="chips me-hits" id="me-hits" hidden></div>`
     : `<div class="me-row"><span class="b">${esc(me)}</span><button class="linkbtn" data-act="change-name">Change</button></div>`}
-        ${whoRow()}
       </section>
       <section class="set" id="places">${placesBlock()}</section>
       <section class="set">
@@ -1720,42 +1631,6 @@ function renderSheet() {
         ${theme === 'auto' ? `<p class="xs muted" style="margin-top:8px">${autoHint()}</p>` : ''}
       </section></div>`);
   }
-}
-
-// "Which one are you?": this game's names as buttons, the likely ones first. A name another phone has says so.
-function whoSheet() {
-  const top = (title, sub) => `<div class="wrap"><div class="grab"></div>
-    <div class="sheet-h"><div class="lg b">${title}</div><button class="x" data-act="close" aria-label="Close">✕</button></div>
-    <p class="muted" style="margin-top:0">${sub}</p>`;
-  const asked = sheetState.taken;
-  if (asked && S.players[asked] && takenElsewhere(asked)) {
-    const n = esc(name(asked));
-    return `${top(`${n} is taken`, `Another phone in this game already picked ${n}.`)}
-      <div class="stack">
-        <button class="btn" data-iam-shared="${esc(asked)}">That's my other phone</button>
-        <button class="btn plain" data-act="who-back">Pick another name</button>
-      </div>
-      <p class="xs muted" style="margin:16px 4px 0">With two phones, both show your games, and scores go in on the one that picked first. If someone else took your name, ask the organizer to tap Reset phone next to it in Game options.</p></div>`;
-  }
-  const ids = Object.keys(S.players).sort((a, b) => name(a).localeCompare(name(b)));
-  const close = me ? ids.filter(id => similar(name(id), me)) : [];
-  const mine = iAm();
-  const button = id => {
-    const taken = takenElsewhere(id), on = id === mine;
-    return `<button class="who ${taken ? 'taken' : ''} ${on ? 'on' : ''}" data-iam="${esc(id)}" data-k="${esc(id)}"${on ? ' aria-pressed="true"' : ''}><span>${esc(name(id))}</span>${taken ? '<small>Taken</small>' : ''}</button>`;
-  };
-  const grid = list => `<div class="whos">${list.map(button).join('')}</div>`;
-  const rest = ids.filter(id => !close.includes(id));
-  const sub = me ? `This phone is saved as <b>${esc(me)}</b>. Tap your name in this game, and your games and alerts follow it.` : 'Tap your name, and your games and alerts follow it.';
-  return `${top('Which one are you?', sub)}
-    ${close.length && rest.length ? `<div class="caps who-h">Closest to ${esc(me)}</div>${grid(close)}<div class="caps who-h">Everyone else</div>${grid(rest)}` : grid(ids)}
-    <button class="btn plain who-none" data-act="who-none">I'm not on this list</button></div>`;
-}
-// In settings: who this phone is in the game it's following.
-function whoRow() {
-  if (!S) return '';
-  const pid = iAm();
-  return `<div class="me-row me-here"><span class="t"><span class="xs muted">In ${esc(gameTitle(S))}</span><span class="b">${pid ? esc(name(pid)) : mustAsk() ? 'Not picked yet' : 'Watching'}</span></span><button class="linkbtn" data-act="whoami">${pid ? 'Change' : 'Pick'}</button></div>`;
 }
 
 // While you type your name, offer the few players in this game it could be, so the spelling matches.
@@ -1824,7 +1699,7 @@ async function runAlert(fn) {
 function enableAlerts() {
   if (!me) { openSheet({ type: 'me' }); toast('Pick your name first, so alerts know who you are'); return; }
   return runAlert(async () => {
-    try { await push.enable(store, alertName(), gameId); await refreshAlerts(); openSheet({ type: 'alerts' }); }
+    try { await push.enable(store, me, gameId); await refreshAlerts(); openSheet({ type: 'alerts' }); }
     catch (e) {
       if (e.message === 'blocked') { await refreshAlerts(); openSheet({ type: 'alerts' }); }
       else toast(e.message === 'dismissed' ? 'Alerts not turned on' : 'Could not turn on alerts');
@@ -2046,14 +1921,8 @@ document.addEventListener('click', e => {
   if (d.gwinBy) { const g = findGroup(screen?.gid); if (g) { g.winBy = +d.gwinBy === 1 ? 1 : 2; saveGroups(); } return render(true); }
   if (d.del) { draft.names.splice(+d.del, 1); addHint = null; return render(true); }
   if (t.id === 'me-chip') return openSheet({ type: 'me' });
-  if (d.me) {
-    const pid = playerByName(d.me);
-    changeName(d.me);
-    if (pid && !takenElsewhere(pid)) { setPick(gameId, { pid }); letGo = false; claimTried = null; claimSelf(); }
-    sheetState = { type: 'me' }; renderSheet(); render(true); return;
-  }
-  if (d.iam) { if (takenElsewhere(d.iam)) { sheetState = { type: 'whoami', taken: d.iam }; return renderSheet(); } return pickPlayer(d.iam); }
-  if (d.iamShared) return pickPlayer(d.iamShared, true);
+  if (d.which) { setMe(d.which); push.refresh(store, me, gameId); closeSheet(); return render(true); }
+  if (d.me) { setMe(d.me); push.refresh(store, me, gameId); claimSelf(); sheetState = { type: 'me' }; renderSheet(); render(true); return; }
   if (d.allowAll !== undefined) return store.put(`access/${gameId}/allowAll`, access.allowAll === true ? null : true).catch(() => toast('Could not save. Check your connection.'));
   if (d.allow) return store.put(`access/${gameId}/allowed/${d.allow}`, access.allowed?.[d.allow] === true ? null : true).catch(() => toast('Could not save. Check your connection.'));
   if (d.resetPhone) {
@@ -2130,10 +1999,6 @@ document.addEventListener('click', e => {
     case 'left-yes': { const id = sheetState?.pid; closeSheet(); return S?.players[id] && setHere(id, false); }
     case 'end': return openSheet({ type: 'confirm-end' });
     case 'options': return openSheet({ type: 'options' });
-    case 'whoami': return S && openWho();
-    case 'who-back': sheetState = { type: 'whoami' }; return renderSheet();
-    case 'who-none': return S && pickNone();
-    case 'reset-list': sheetState.reset = !sheetState.reset; return renderSheet();
     case 'who': sheetState = null; return openSheet({ type: 'me' });
     case 'change-name': {
       sheetState.editName = true; renderSheet();
@@ -2299,8 +2164,7 @@ function saveScore() {
   const problem = scoreProblem(a, b);
   if (problem === TIE) return refreshScoreMeta(); // the note says why; a tie is never saved
   if (problem && !force) { sheetState.force = true; return refreshScoreMeta(); }
-  const by = iAm() ? name(iAm()) : me;
-  patchGame({ score: { a, b, at: Date.now(), ...(by ? { by } : {}) }, skipped: null }, 'Score saved');
+  patchGame({ score: { a, b, at: Date.now(), ...(me ? { by: me } : {}) }, skipped: null }, 'Score saved');
 }
 
 // ---------- Scores waiting to send ----------
@@ -2498,7 +2362,7 @@ document.addEventListener('submit', e => {
     const box = $('#add-court');
     if (box) { box.value = ''; box.focus(); }
   } else if (kind === 'me') {
-    if (raw.trim()) { changeName(raw); closeSheet(); render(true); }
+    if (raw.trim()) { setMe(raw); push.refresh(store, me, gameId); claimSelf(); closeSheet(); render(true); }
   } else if (kind === 'late-add') {
     const add = [], back = [];
     let dupe = null;
@@ -2562,7 +2426,7 @@ function setUrlGame(id) {
 function openGame(id) {
   if (unwatchGame) { unwatchGame(); unwatchGame = null; }
   if (unwatchAccess) { unwatchAccess(); unwatchAccess = null; }
-  access = {}; claimTried = askedIn = alertsSaved = null; letGo = false;
+  access = {}; claimTried = null;
   gameId = id || null;
   S = null; hadSession = false; liveSeen = false; lastRaw = null;
   const snap = gameId && !isLocal() ? loadSnap(gameId) : null;
@@ -2599,8 +2463,9 @@ function openGame(id) {
     seen = true; lastRaw = raw;
     flushPending(watching, S);
     withPending(S, watching);
-    // Alerts follow a game once it's really on (syncAlerts), so looking at a scheduled one doesn't silence today's.
     const first = !liveSeen; liveSeen = true;
+    // Alerts follow a game once it's really on, so looking at a scheduled one doesn't silence today's.
+    if (first) push.refresh(store, me, watching);
     if (first && snap) hadSession = true;
     saveSnap();
     const changedShape = !hadSession; hadSession = true;

@@ -444,22 +444,6 @@ nav.tabs { animation: rise 0.26s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .bell.unsupported { display: none; }
 .bell:active { box-shadow: var(--press-sm); }
 
-/* ---------- Which one are you? ---------- */
-.whos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.who {
-  min-height: 56px; padding: 8px 14px; border-radius: 18px; background: var(--paper); box-shadow: var(--raise-sm); color: var(--ink);
-  font-size: calc(17px * var(--ts)); font-weight: 700; line-height: 1.2; overflow-wrap: anywhere;
-}
-.who span, .who small { display: block; }
-.who small { font-size: max(12px, calc(12px * var(--ts))); font-weight: 600; }
-.who:active, .who.on, .who.taken { box-shadow: var(--press-sm); }
-.who.on { color: var(--red); }
-.who.taken { color: var(--muted); }
-.who-h { margin: 22px 4px 12px; }
-.who-none { margin-top: 24px; }
-.reset-open { margin-top: 12px; }
-.edit-info .linkish { margin-left: 8px; }
-
 /* ---------- Settings sheet ---------- */
 .set { padding: 18px 0; border-top: 1px solid var(--line); }
 .set + .set { margin-top: 0; }
@@ -469,9 +453,6 @@ nav.tabs { animation: rise 0.26s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .set-h .b { white-space: nowrap; }
 .me-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 4px; }
 .me-row .b { font-size: calc(20px * var(--ts)); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.me-here { margin-top: 14px; }
-.me-here .t { min-width: 0; }
-.me-here .t > * { display: block; }
 .me-hits { margin-top: 12px; }
 .me-hits[hidden] { display: none; }
 .set.busy { opacity: 0.6; pointer-events: none; }
