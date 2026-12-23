@@ -114,7 +114,7 @@ let homeCourt = (() => {
 })();
 const saveHome = () => { try { localStorage.setItem(HOME_KEY, homeCourt); } catch {} };
 const homePlace = () => (homeCourt && courtIndex(homeCourt) !== -1 ? courts[courtIndex(homeCourt)] : '');
-let draft = { location: '', courts: 2, rounds: null, names: [], name: '', groupId: null, winBy: 2, when: 'now', day: '', hour: 0, min: '', pm: true, planId: null };
+let draft = { location: '', courts: 2, rounds: null, names: [], name: '', groupId: null, winBy: 2, when: 'now', day: '', hour: 0, min: '', pm: true, planId: null, was: '' };
 
 // ---------- My groups ----------
 // Each organizer keeps their own groups on this phone, the same way as courts: a name, the usual
@@ -316,6 +316,7 @@ function freeName(title, place, exceptId = null, day = today()) {
 const clashText = g => `There's already a “${gameTitle(g)}” game ${gamePlace(g) ? `at ${g.location} ` : ''}${onDay(g.day)}.`;
 // Player names live in the game, and in the organizer's groups on their own phone.
 let addHint = null;       // setup screen: { name } when the typed name is already on the list
+let planHint = null;      // scheduled game's page: the same for someone added there
 let lateHint = null;      // Players tab: the same for a late arrival
 let alertStatus = 'wait'; // this phone's push alert state, see push.status(); 'wait' until that's known
 let alertBusy = false;
@@ -765,8 +766,35 @@ function viewPlan() {
   <section>
     <div class="sec-h"><span class="caps">Coming so far · ${ps.length}</span></div>
     <div class="chips">${ps.map(p => `<span class="chip sit">${me && sameName(p.name, me) ? `<span class="me-name">${esc(p.name)}</span>` : esc(p.name)}</span>`).join('')}</div>
+    ${org ? planAdd(g) : ''}
   </section>
   ${org ? '<button class="btn soft end-day" data-act="plan-cancel">Cancel this game</button>' : ''}`;
+}
+
+// Adding someone to a scheduled game, right on its page. Each one is saved as soon as it's added.
+function planAdd(g) {
+  const grp = g.group && findGroup(g.group);
+  const notIn = grp ? sortedPlayers(grp).filter(p => !inPlan(g, p.name)) : [];
+  return `<label class="caps" for="plan-name" style="margin-top:22px">Someone else joining?</label>
+    <form class="field" data-form="plan-add"><input id="plan-name" name="n" placeholder="Add a name" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button class="btn green" type="submit">Add</button></form>
+    ${planHint ? `<p class="hint warn" role="alert">${esc(dupeMsg(planHint))}</p>` : ''}
+    ${notIn.length ? `<div class="chips" style="margin-top:14px">${notIn.map(p => `<button class="chip big" data-k="${esc(p.name)}" data-plan-add="${esc(p.name)}">+ ${esc(p.name)}</button>`).join('')}</div>` : ''}
+    <p class="xs muted" style="margin:10px 4px 0">Saved right away.${grp ? ` New names are also kept in ${esc(grp.name)}.` : ''} To take someone out, use the Change button above.</p>`;
+}
+const inPlan = (g, n) => Object.values(g.players).find(p => sameName(p.name, n));
+function addToPlan(id, names) {
+  const g = planById(id);
+  if (!g || !isOrganizer(g) || !names.length) return;
+  let order = Math.max(-1, ...Object.values(g.players).map(p => p.order)) + 1;
+  const add = Object.fromEntries(names.map(n => [uid() + order, { name: n, active: true, order: order++ }]));
+  const grp = g.group && findGroup(g.group);
+  if (grp) { for (const n of names) if (!inGroup(grp, n)) grp.players.push({ name: n, last: null }); saveGroups(); }
+  const before = structuredClone(games[id]);
+  Object.assign(games[id].players, add);
+  render(true);
+  const total = Object.keys(games[id].players).length;
+  slowNote(store.update(`games/${id}/players`, add)).then(() => toast(`${names.join(', ')} added. ${total} coming`))
+    .catch(e => { console.error(e); if (games[id]) games[id] = before; render(true); toast(SAVE_FAILED); });
 }
 
 // The logo, name and dedication live in index.html so they show before this file has loaded.
@@ -1591,6 +1619,18 @@ function renderSheet() {
     const it = shareInfo(sheetState.id);
     if (!it) return closeSheet();
     drawSheet(`${qrButton(it.url, esc(it.title))}<button class="btn" data-act="share-send">${navigator.share ? 'Send the link' : 'Copy the link'}</button>`);
+  } else if (sheetState.type === 'plan-unsaved') {
+    const when = draft.when;
+    draft.when = 'later'; // saving keeps it scheduled, even from the screen that starts it
+    const st = startState(draft.names.length, 'Add');
+    draft.when = when;
+    drawSheet(`<div class="wrap"><div class="grab"></div>
+      <div class="sheet-h"><div class="lg b">Save your changes?</div><button class="x" data-act="close" aria-label="Close">✕</button></div>
+      <p class="muted" style="margin-top:0">${esc(cleanCourt(draft.name) || 'This game')} now has ${draft.names.length} player${draft.names.length === 1 ? '' : 's'}. Nothing changes for anyone until you save.</p>
+      <div class="stack">
+        <button class="btn" data-act="plan-save" ${st.off ? 'disabled' : ''}>${st.text}</button>
+        <button class="btn plain" data-act="plan-discard">Don't save</button>
+      </div></div>`);
   } else if (sheetState.type === 'confirm-cancel') {
     const g = planById(sheetState.id);
     if (!g) return closeSheet();
@@ -1844,11 +1884,36 @@ function editPlan(id, when) {
   const grp = g.group && findGroup(g.group);
   Object.assign(draft, { planId: id, when, day: g.day, hour: g.time ? +g.time.slice(0, 2) % 12 || 12 : 0, min: g.time ? g.time.slice(3) : '', pm: !g.time || g.time >= '12', name: gameTitle(g), location: g.location || '', courts: g.courts, winBy: winByOf(g),
     groupId: grp ? grp.id : null, names: Object.values(g.players).sort((a, b) => a.order - b.order).map(p => p.name) });
+  draft.was = draftKey();
   addHint = null; hereFilter = ''; placeOpen = false; closeDrops();
   screen = grp ? { kind: 'here', gid: grp.id } : { kind: 'setup' };
   window.scrollTo(0, 0); render(true);
 }
-function clearDraft() { Object.assign(draft, { names: [], name: '', groupId: null, planId: null, when: 'now', day: '', hour: 0, min: '', pm: true }); addHint = null; closeDrops(); }
+// What a scheduled game looked like when its setup screen opened, to notice changes that haven't been saved.
+const draftKey = () => JSON.stringify([draftDay(), draftTime(), cleanCourt(draft.name), draft.location, draft.courts, draft.winBy, draft.names.map(normName).sort()]);
+// A name typed in the box but not added yet counts as added. False if it's already on the list (the note under the box says so).
+function takeTyped() {
+  const box = $('#add-name');
+  if (!box?.value.trim()) return true;
+  addTyped(box.value);
+  return !addHint;
+}
+// Adds what was typed to the game being set up. A name that's already on the list is held back, left in the box so a
+// last initial can be added.
+function addTyped(raw) {
+  let dupe = null;
+  for (const n of splitNames(raw)) {
+    const have = draft.names.find(x => sameName(x, n));
+    if (have) dupe = dupe || have; else draft.names.push(n);
+  }
+  addHint = dupe;
+  const old = $('#add-name');
+  if (old) old.value = '';
+  render(true);
+  const box = $('#add-name');
+  if (box) { box.value = dupe ? dupe + ' ' : ''; box.focus(); }
+}
+function clearDraft() { Object.assign(draft, { names: [], name: '', groupId: null, planId: null, when: 'now', day: '', hour: 0, min: '', pm: true, was: '' }); addHint = null; planHint = null; closeDrops(); }
 
 document.addEventListener('click', e => {
   const t = e.target.closest('button, [data-score]');
@@ -1867,7 +1932,8 @@ document.addEventListener('click', e => {
   if (d.useName) { draft.name = d.useName; shownHtml = null; return render(true); }
   if (d.month) { calMonth = d.month; return render(true); }
   if (d.day) { draft.when = 'later'; draft.day = d.day; closeDrops(); return render(true); }
-  if (d.plan) { screen = { kind: 'plan', id: d.plan }; tab = 'home'; window.scrollTo(0, 0); return render(true); }
+  if (d.planAdd) { planHint = null; return addToPlan(screen?.id, [d.planAdd]); }
+  if (d.plan) { planHint = null; screen = { kind: 'plan', id: d.plan }; tab = 'home'; window.scrollTo(0, 0); return render(true); }
   if (d.groupStart) return openHere(d.groupStart);
   if (d.groupEdit) { hereAt = window.scrollY; screen = { kind: 'group', gid: d.groupEdit, from: screen?.kind === 'here' ? 'here' : null }; groupHint = null; window.scrollTo(0, 0); return render(true); }
   if (d.pick) {
@@ -1993,7 +2059,9 @@ document.addEventListener('click', e => {
       t.classList.toggle('off', !sheetState.keep); t.setAttribute('aria-pressed', String(sheetState.keep));
       return;
     }
-    case 'start': return startGame();
+    case 'start': return takeTyped() ? startGame() : undefined;
+    case 'plan-save': closeSheet(); draft.when = 'later'; return startGame();
+    case 'plan-discard': closeSheet(); draft.was = ''; return goBack();
     case 'reshuffle': return replanGame(() => {}, 'Rounds reshuffled', { includeCurrent: !anyScore(S.rounds) });
     case 'reshuffle-current': return replanGame(() => {}, 'Round reshuffled', { includeCurrent: true });
     case 'left-yes': { const id = sheetState?.pid; closeSheet(); return S?.players[id] && setHere(id, false); }
@@ -2097,6 +2165,11 @@ function goBack() {
     const g = findGroup(screen.gid);
     tidyGroup(g);
     if (screen.from === 'here' && findGroup(screen.gid)) { screen = { kind: 'here', gid: screen.gid }; returnTo = hereAt; return render(true); }
+  }
+  // Leaving a scheduled game with changes that aren't saved: ask first, so a name just added isn't lost.
+  if (draft.planId && draft.was && (screen?.kind === 'here' || screen?.kind === 'setup')) {
+    if (!takeTyped()) return;
+    if (draftKey() !== draft.was) return openSheet({ type: 'plan-unsaved' });
   }
   // Who's here, a one-off game and a new group all start from the Start a game page, so Back returns there.
   // Changing a scheduled game goes back to that game.
@@ -2311,16 +2384,7 @@ document.addEventListener('submit', e => {
   const f = e.target, kind = f.dataset.form;
   const input = f.querySelector('input'), raw = input.value;
   if (kind === 'draft-add') {
-    // A name that's already on the list is held back, left in the box so a last initial can be added.
-    let dupe = null;
-    for (const n of splitNames(raw)) {
-      const have = draft.names.find(x => sameName(x, n));
-      if (have) dupe = dupe || have; else draft.names.push(n);
-    }
-    addHint = dupe;
-    render(true);
-    const box = $('#add-name');
-    if (box) { box.value = dupe ? dupe + ' ' : ''; box.focus(); }
+    addTyped(raw);
   } else if (kind === 'newp') {
     const g = findGroup(screen?.gid);
     const n = cleanPerson(raw);
@@ -2337,11 +2401,16 @@ document.addEventListener('submit', e => {
   } else if (kind === 'group-add') {
     const g = findGroup(screen?.gid);
     if (!g) return;
+    const ticked = [];
     let dupe = null;
     for (const n of splitNames(raw)) {
       const have = inGroup(g, n);
-      if (have) dupe = dupe || have.name; else g.players.push({ name: n, last: null });
+      if (have) { dupe = dupe || have.name; continue; }
+      g.players.push({ name: n, last: null });
+      // Opened from who's here or who's coming: someone added now is there for this game, so they're ticked too.
+      if (screen.from === 'here' && !draft.names.some(x => sameName(x, n))) { draft.names.push(n); ticked.push(n); }
     }
+    if (ticked.length) toast(`${ticked.join(', ')} added and ticked for this game`);
     saveGroups();
     groupHint = dupe ? `${dupe} is already in this group. If this is someone else, add a last initial, like “${dupe} B”.` : null;
     render(true);
@@ -2363,6 +2432,19 @@ document.addEventListener('submit', e => {
     if (box) { box.value = ''; box.focus(); }
   } else if (kind === 'me') {
     if (raw.trim()) { setMe(raw); push.refresh(store, me, gameId); claimSelf(); closeSheet(); render(true); }
+  } else if (kind === 'plan-add') {
+    const g = planById(screen?.id), add = [];
+    if (!g) return;
+    let dupe = null;
+    for (const n of splitNames(raw)) {
+      const have = inPlan(g, n)?.name || add.find(x => sameName(x, n));
+      if (have) dupe = dupe || have; else add.push(n);
+    }
+    planHint = dupe;
+    input.value = '';
+    if (add.length) addToPlan(screen.id, add); else render(true);
+    const box = $('#plan-name');
+    if (box) { box.value = dupe ? dupe + ' ' : ''; if (dupe) box.focus(); else box.blur(); }
   } else if (kind === 'late-add') {
     const add = [], back = [];
     let dupe = null;
