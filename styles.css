@@ -841,18 +841,25 @@ body.nogame nav.tabs { display: none; }
 .qr image { filter: drop-shadow(0 0.2px 0 #557019) drop-shadow(0.25px 0.4px 0.35px rgba(60, 54, 46, 0.6)); }
 .qr-p { margin: 16px 0 18px; text-align: center; text-wrap: balance; }
 
-/* The logo on Home is a button: it sinks into the plaque under a finger, then the app's own QR code pops up on a raised card */
+/* The logo on Home is a button: it sinks into the plaque under a finger, then the app's own QR code pops up */
 .home-hero .coin { display: block; border-radius: 50%; transition: transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .home-hero .coin img { transition: filter 0.16s; }
 .home-hero .coin:active { transform: translateY(4px) scale(0.97); transition-duration: 0.06s; }
 .home-hero .coin:active img { filter: drop-shadow(0 0 0 #7fa02f) drop-shadow(0 0 0 #6d8f25) drop-shadow(0 0 0 #557019) drop-shadow(0 1px 0 #44590f) drop-shadow(1px 2px 2px var(--badge-cast)); transition-duration: 0.06s; }
 .sheet.float {
-  inset: 0; margin: auto; width: min(372px, 100% - 32px, 88dvh); height: fit-content; padding: 20px; border-radius: 44px;
-  background-image: linear-gradient(145deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 50%, rgba(0, 0, 0, 0.05));
-  box-shadow: 0 28px 60px rgba(0, 0, 0, 0.42), 0 6px 14px rgba(0, 0, 0, 0.2), inset 2px 2px 1px var(--hi), inset -2px -2px 3px rgba(0, 0, 0, 0.14);
+  inset: 0; margin: auto; width: min(372px, 100% - 24px, 90dvh); height: fit-content; padding: 0; overflow: visible; background: none; box-shadow: none;
   transform: scale(0.8); opacity: 0; transition: transform 0.28s cubic-bezier(0.2, 0.9, 0.25, 1.15), opacity 0.18s;
 }
-[data-theme="dark"] .sheet.float { background-image: linear-gradient(145deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.03) 50%, rgba(0, 0, 0, 0.2)); }
-.sheet.float .qr { width: 100%; }
 .sheet.float.show { transform: none; opacity: 1; }
 .sheet.float.dragging { transition: none; }
+/* No card: the code floats over a blurred Home. By day the haze behind it is light enough to scan against. At night
+   a soft glow does that job: it has to stay bright a little past the code's edge before it fades out. */
+.sheet.float .qr { position: relative; width: 100%; border-radius: 0; overflow: visible; background: none; box-shadow: none; }
+.sheet.float .qr svg { position: relative; }
+.sheet.float .qr::before { content: ''; position: absolute; inset: 0; border-radius: 48px; background: #f1efec; filter: blur(18px); box-shadow: 0 0 70px 14px rgba(241, 239, 236, 0.4); }
+.scrim.haze {
+  background: linear-gradient(to bottom, rgba(236, 234, 230, 0) var(--safe-t), rgba(236, 234, 230, 0.82) calc(var(--safe-t) + 120px));
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent var(--safe-t), #000 calc(var(--safe-t) + 90px)); mask-image: linear-gradient(to bottom, transparent var(--safe-t), #000 calc(var(--safe-t) + 90px));
+}
+[data-theme="dark"] .scrim.haze { background: linear-gradient(to bottom, rgba(18, 19, 22, 0) var(--safe-t), rgba(18, 19, 22, 0.66) calc(var(--safe-t) + 120px)); }
