@@ -170,3 +170,8 @@ Push these files to the root of a public repo, then Settings > Pages > Deploy fr
 Bump the `?v=` number of every changed file wherever it's mentioned (index.html, app.js, planner.js, store.js, push.js, sw.js), and
 always bump the cache name in sw.js. Phones keep saved copies of everything but the page itself, so a file changed without
 a new number won't be picked up.
+
+Phones that already have the app open pick the update up by themselves: coming back to the app checks for a new sw.js, saves
+the new set in the background, then reloads to the same tab. It waits while someone is typing, has a sheet or setup screen
+open, or has a save on its way (see "Updating itself" in app.js). It compares the `?v=` numbers in index.html, so a change to
+index.html alone shows up the next time the app is opened from scratch.
