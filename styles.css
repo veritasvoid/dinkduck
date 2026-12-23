@@ -822,3 +822,9 @@ body.nogame nav.tabs { display: none; }
 .facts > div { display: flex; justify-content: space-between; gap: 16px; padding: 12px 0; }
 .facts > div + div { border-top: 1px solid var(--line); }
 .facts .b { text-align: right; min-width: 0; overflow-wrap: anywhere; }
+
+/* Share sheet: the game's QR code. White in dark mode too, so any camera can read it */
+.share-t { min-width: 0; overflow-wrap: anywhere; }
+.qr { width: min(100%, 300px, 52dvh); margin: 0 auto; border-radius: 24px; overflow: hidden; background: #fff; box-shadow: var(--raise); }
+.qr svg { display: block; width: 100%; height: auto; fill: #15171a; }
+.qr-p { margin: 16px 0 18px; text-align: center; text-wrap: balance; }

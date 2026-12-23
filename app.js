@@ -3,6 +3,7 @@ import { createStore, savedUid } from './store.js?v=15';
 import * as push from './push.js?v=15';
 import './motion.js?v=2';
 import { patch, enter, melt, refade, isCalm } from './smooth.js?v=1';
+import { qrcode } from './vendor/qrcode.js?v=1';
 
 // ---------- Constants ----------
 const TZ = 'America/Phoenix';
@@ -731,9 +732,9 @@ function viewPlan() {
   <section class="card facts">${facts.map(([k, v]) => `<div><span class="muted">${k}</span><span class="b">${esc(v)}</span></div>`).join('')}</section>
   <section class="stack">
     ${org ? `${isToday ? `<button class="btn" data-act="plan-start">Who's here? Start it</button>` : ''}
-    <button class="btn plain" data-act="plan-share">Share link</button>
+    <button class="btn plain" data-act="plan-share">Share</button>
     <button class="btn plain" data-act="plan-edit">Change day, place or players</button>`
-    : '<button class="btn plain" data-act="plan-share">Share link</button>'}
+    : '<button class="btn plain" data-act="plan-share">Share</button>'}
     <p class="xs muted" style="margin:10px 4px 0">${org
     ? isToday ? 'Tick who showed up, then start. The rounds are made for whoever is here.' : `On the day, open this game, tick who showed up and start it. Only this phone can change or start it.`
     : `To change anything, ask ${who}. The rounds show up here once they start the game.`}</p>
@@ -948,8 +949,8 @@ function roundCard(r, ri, kind) {
 }
 
 const loading = () => `<div class="empty"><div class="lg b">Loading game…</div></div>`;
-const SHARE_CHIP = '<button class="chip ghost" data-act="share"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>Share link</button>';
-// Strip above the players list: jump back to the list of games, or share this game's link.
+const SHARE_CHIP = '<button class="chip ghost" data-act="share"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>Share</button>';
+// Strip above the players list: jump back to the list of games, or share this game.
 function gameBar() {
   const others = todaysGames().filter(g => g.id !== gameId).length;
   return `<div class="gamebar">
@@ -1551,6 +1552,14 @@ function renderSheet() {
         <button class="btn plain" data-act="restart">Start over with the same players</button>
         <button class="btn plain" data-act="close">Keep playing</button>
       </div></div>`);
+  } else if (sheetState.type === 'share') {
+    const it = shareInfo(sheetState.id);
+    if (!it) return closeSheet();
+    drawSheet(`<div class="wrap"><div class="grab"></div>
+      <div class="sheet-h"><div class="share-t"><div class="caps">Share</div><div class="lg b" style="margin-top:4px">${esc(it.title)}</div></div><button class="x" data-act="close" aria-label="Close">✕</button></div>
+      <div class="qr">${qrSvg(it.url)}</div>
+      <p class="muted qr-p">Scan with a phone's camera to open this game.</p>
+      <button class="btn" data-act="share-send">${navigator.share ? 'Send the link' : 'Copy the link'}</button></div>`);
   } else if (sheetState.type === 'confirm-cancel') {
     const g = planById(sheetState.id);
     if (!g) return closeSheet();
@@ -2001,7 +2010,7 @@ document.addEventListener('click', e => {
     case 'when-now': Object.assign(draft, { when: 'now', day: '', hour: 0, min: '' }); closeDrops(); return render(true);
     case 'plan-edit': return editPlan(screen?.id, 'later');
     case 'plan-start': return editPlan(screen?.id, 'now');
-    case 'plan-share': return sharePlan(planById(screen?.id));
+    case 'plan-share': return openSheet({ type: 'share', id: screen?.id });
     case 'plan-cancel': return openSheet({ type: 'confirm-cancel', id: screen?.id });
     case 'plan-cancel-yes': {
       const id = sheetState?.id;
@@ -2016,7 +2025,8 @@ document.addEventListener('click', e => {
     case 'lobby': screen = null; tab = 'home'; window.scrollTo(0, 0); return render(true);
     case 'new-game': clearDraft(); draft.when = screen?.later ? 'later' : 'now'; screen = { kind: 'setup' };
       draft.location = homePlace(); draft.winBy = 2; placeOpen = false; window.scrollTo(0, 0); return render(true);
-    case 'share': return shareGame();
+    case 'share': return openSheet({ type: 'share', id: gameId });
+    case 'share-send': { const it = shareInfo(sheetState?.id); return it && shareLink(it.url, it.text); }
     case 'save-score': return saveScore();
     case 'clear-score': return patchGame({ score: null, skipped: null }, 'Score cleared');
     case 'skip-game': return patchGame({ score: null, skipped: true }, 'Game skipped. It won\'t count');
@@ -2434,24 +2444,36 @@ function openGame(id) {
 }
 // Go back to what the database has, after a save was turned down.
 function reloadGame() { if (!lastRaw) return; S = withPending(normalize(structuredClone(lastRaw)), gameId); render(true); }
-function shareGame() {
-  const url = new URL(location.href);
-  url.search = ''; url.hash = '';
-  url.searchParams.set('game', gameId);
-  return shareLink(url, S ? `Dink&Duck: ${gameTitle(S)}${S.location && S.name && !sameName(S.name, S.location) ? ` at ${S.location}` : ''}` : 'Dink&Duck game');
+// What the Share sheet needs for the game on screen or a scheduled one. Null once that game is gone.
+function shareInfo(id) {
+  const plan = planById(id), g = plan || (id && id === gameId ? S : null);
+  if (!g) return null;
+  const link = new URL(location.href);
+  link.search = ''; link.hash = '';
+  link.searchParams.set('game', id);
+  const place = gamePlace(g) ? ` at ${g.location}` : '';
+  const when = plan ? `, ${dayDateText(g.day)}${g.time ? ` at ${timeLabel(g.time)}` : ''}` : '';
+  return { url: link.href, title: gameTitle(g), text: `Dink&Duck: ${gameTitle(g)}${place}${when}` };
 }
-function sharePlan(g) {
-  if (!g) return;
-  const url = new URL(location.href);
-  url.search = ''; url.hash = '';
-  url.searchParams.set('game', g.id);
-  return shareLink(url, `Dink&Duck: ${gameTitle(g)}${gamePlace(g) ? ` at ${g.location}` : ''}, ${dayDateText(g.day)}${g.time ? ` at ${timeLabel(g.time)}` : ''}`);
+// A link as a QR code, made on the phone, so it works without signal. Always dark on white (see .qr), or cameras
+// struggle with it in dark mode. The sheet redraws with every live change, so the last one is kept.
+let lastQr = { url: '', svg: '' };
+function qrSvg(url) {
+  if (lastQr.url === url) return lastQr.svg;
+  const qr = qrcode(0, 'M'); // 0: the smallest size the link fits in
+  qr.addData(url); qr.make();
+  const n = qr.getModuleCount(), edge = 4; // the blank edge cameras need
+  let path = '';
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.isDark(y, x)) path += `M${x + edge} ${y + edge}h1v1h-1z`;
+  const svg = `<svg viewBox="0 0 ${n + 2 * edge} ${n + 2 * edge}" role="img" aria-label="QR code for this game's link" shape-rendering="crispEdges"><path d="${path}"/></svg>`;
+  lastQr = { url, svg };
+  return svg;
 }
 async function shareLink(url, text) {
   try {
-    if (navigator.share) { await navigator.share({ title: 'Dink&Duck', text, url: url.href }); return; }
+    if (navigator.share) { await navigator.share({ title: 'Dink&Duck', text, url }); return; }
   } catch (e) { if (e.name === 'AbortError') return; }
-  try { await navigator.clipboard.writeText(url.href); toast('Game link copied'); } catch { prompt('Copy this link', url.href); }
+  try { await navigator.clipboard.writeText(url); toast('Game link copied'); } catch { prompt('Copy this link', url); }
 }
 setInterval(checkDay, 30_000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDay(); });
