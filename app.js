@@ -751,7 +751,7 @@ const HOME_HERO = (() => { const el = document.querySelector('.home-hero').clone
 // The same block with its two buttons, one on each side of the logo: alerts, and settings with your name.
 const homeHero = () => HOME_HERO.replace('<div class="hero-btns"></div>', () => `<div class="hero-btns">${bellButton()}<button class="set-btn" data-act="who" aria-label="Settings">${GEAR}<span>${me ? esc(me) : 'Settings'}</span></button></div>`);
 
-// Home: the logo with the sun over it (sun.js), Start a game and Schedule buttons, then any games running today
+// Home: the logo with the sun over it (sun.js), which presses in and shows the app's QR code, Start a game and Schedule buttons, then any games running today
 // and any coming up. Your groups are on the Start a game page.
 function viewHome() {
   const list = todaysGames().sort((a, b) => (b.id === gameId) - (a.id === gameId));
@@ -765,10 +765,7 @@ function viewHome() {
   return `
   ${homeHero()}
   <button class="btn home-go" data-act="start-page">${PLAY}Start a game</button>
-  <div class="home-more">
-    <button class="linkbtn plan-link" data-act="schedule-page">${CAL}Schedule one for later</button>
-    <button class="qr-mini" data-act="app-qr" aria-label="Show the app's QR code">${qrSvg(appLink())}</button>
-  </div>
+  <button class="linkbtn plan-link" data-act="schedule-page">${CAL}Schedule one for later</button>
   ${live}
   ${soon}`;
 }
@@ -1557,10 +1554,7 @@ function renderSheet() {
         <button class="btn plain" data-act="close">Keep playing</button>
       </div></div>`);
   } else if (sheetState.type === 'app-qr') {
-    drawSheet(`<div class="wrap">
-      <div class="sheet-h"><div class="lg b">Share the app</div><button class="x" data-act="close" aria-label="Close">✕</button></div>
-      <div class="qr">${qrSvg(appLink())}</div>
-      <p class="muted qr-p">Scan with a phone's camera to open Dink&amp;Duck.</p></div>`);
+    drawSheet(`<button class="qr" data-act="close" aria-label="QR code that opens the app. Tap to close">${qrSvg(appLink())}</button>`);
   } else if (sheetState.type === 'share') {
     const it = shareInfo(sheetState.id);
     if (!it) return closeSheet();
@@ -2465,18 +2459,37 @@ function shareInfo(id) {
   const when = plan ? `, ${dayDateText(g.day)}${g.time ? ` at ${timeLabel(g.time)}` : ''}` : '';
   return { url: link.href, title: gameTitle(g), text: `Dink&Duck: ${gameTitle(g)}${place}${when}` };
 }
-// A link as a QR code, made on the phone, so it works without signal. Always dark on white (see .qr), or cameras
-// struggle with it in dark mode. Screens redraw with every live change, so each one is made once.
+// A link as a QR code, made on the phone, so it works without signal. It's cut into a light plate like the name on
+// Home: soft joined-up shapes with a shaded edge at the top left and a lit one at the bottom right, and the logo set
+// in the middle. The plate stays light in dark mode, or cameras struggle with it. Level Q has room to spare for
+// what the logo covers. Screens redraw with every live change, so each one is made once.
 const qrs = new Map();
 const appLink = () => new URL('./', location.href).href; // the app itself, with no game in it
 function qrSvg(url) {
   if (qrs.has(url)) return qrs.get(url);
-  const qr = qrcode(0, 'M'); // 0: the smallest size the link fits in
+  const qr = qrcode(0, 'Q'); // 0: the smallest size the link fits in
   qr.addData(url); qr.make();
   const n = qr.getModuleCount(), edge = 4; // the blank edge cameras need
+  const mid = n / 2, hole = 4; // the logo's spot
+  const eye = (x, y) => (x < 7 && y < 7) || (x >= n - 7 && y < 7) || (x < 7 && y >= n - 7);
+  const on = (x, y) => x >= 0 && y >= 0 && x < n && y < n && !eye(x, y) && Math.hypot(x + 0.5 - mid, y + 0.5 - mid) > hole && qr.isDark(y, x);
   let path = '';
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.isDark(y, x)) path += `M${x + edge} ${y + edge}h1v1h-1z`;
-  const svg = `<svg viewBox="0 0 ${n + 2 * edge} ${n + 2 * edge}" role="img" aria-label="QR code" shape-rendering="crispEdges"><path d="${path}"/></svg>`;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    if (!on(x, y)) continue;
+    // Round a corner only where nothing touches it on either side.
+    const u = on(x, y - 1), d = on(x, y + 1), l = on(x - 1, y), r = on(x + 1, y);
+    const [a, b, c, e] = [u || l, u || r, d || r, d || l].map(joined => (joined ? 0 : 0.35));
+    path += `M${x + a} ${y}H${x + 1 - b}q${b} 0 ${b} ${b}V${y + 1 - c}q0 ${c} ${-c} ${c}H${x + e}q${-e} 0 ${-e} ${-e}V${y + a}q0 ${-a} ${a} ${-a}z`;
+  }
+  // Phones find the code by these three corner squares, so they stay nearly square.
+  const eyes = [[0, 0], [n - 7, 0], [0, n - 7]];
+  const box = (x, y, size, round) => `<rect x="${x}" y="${y}" width="${size}" height="${size}" rx="${round}"/>`;
+  const cut = `<path d="${path}"/>${eyes.map(([x, y]) => `<g class="ring">${box(x + 0.5, y + 0.5, 6, 0.5)}</g>`).join('')}`;
+  const dots = eyes.map(([x, y]) => box(x + 2, y + 2, 3, 0.3)).join('');
+  const svg = `<svg viewBox="${-edge} ${-edge} ${n + 2 * edge} ${n + 2 * edge}" role="img" aria-label="QR code">
+    <g class="lit" transform="translate(0.13 0.16)">${cut}${dots}</g><g class="shade" transform="translate(-0.1 -0.12)">${cut}${dots}</g>
+    <g class="cut">${cut}</g><g class="dots">${dots}</g>
+    <image href="icons/logo-light-256.webp" x="${mid - 3.9}" y="${mid - 3.9}" width="7.8" height="7.8"/></svg>`;
   qrs.set(url, svg);
   return svg;
 }

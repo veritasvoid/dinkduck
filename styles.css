@@ -823,22 +823,36 @@ body.nogame nav.tabs { display: none; }
 .facts > div + div { border-top: 1px solid var(--line); }
 .facts .b { text-align: right; min-width: 0; overflow-wrap: anywhere; }
 
-/* Share sheet: the game's QR code. White in dark mode too, so any camera can read it */
+/* A QR code, engraved in a light plate pressed into its card. The plate is light in dark mode too, so any camera can read it */
 .share-t { min-width: 0; overflow-wrap: anywhere; }
-.qr { width: min(100%, 300px, 52dvh); margin: 0 auto; border-radius: 24px; overflow: hidden; background: #fff; box-shadow: var(--raise); }
-.qr svg { display: block; width: 100%; height: auto; fill: #15171a; }
+.qr {
+  display: block; width: min(100%, 300px, 52dvh); margin: 0 auto; border-radius: 30px; overflow: hidden;
+  background: linear-gradient(145deg, #e4e1dc, #f1efec); box-shadow: inset 4px 4px 9px rgba(120, 112, 102, 0.5), inset -3px -3px 7px #fff, 1px 1px 0 var(--hi);
+}
+.qr svg { display: block; width: 100%; height: auto; }
+.qr .cut, .qr .cut .ring { fill: #25282c; }
+.qr .shade { fill: #000; opacity: 0.6; }
+.qr .lit { fill: #fff; }
+.qr .dots { fill: #7d2a0c; }
+.qr .ring rect { fill: none; stroke-width: 1; }
+.qr .cut .ring { stroke: #25282c; }
+.qr .shade .ring { stroke: #000; }
+.qr .lit .ring { stroke: #fff; }
+.qr image { filter: drop-shadow(0 0.2px 0 #557019) drop-shadow(0.25px 0.4px 0.35px rgba(60, 54, 46, 0.6)); }
 .qr-p { margin: 16px 0 18px; text-align: center; text-wrap: balance; }
 
-/* The app's own QR code: a small one beside Schedule on Home, and a large one on a card that floats over the page */
-.home-more { display: flex; align-items: stretch; gap: 12px; margin: 14px 0 0; }
-.home-more .plan-link { flex: 1; width: auto; min-width: 0; margin: 0; }
-.qr-mini { flex: none; align-self: center; width: 48px; height: 48px; padding: 0; border-radius: 14px; overflow: hidden; background: #fff; box-shadow: var(--raise-sm); transition: transform 0.12s ease; }
-.qr-mini:active { transform: scale(0.94); }
-.qr-mini svg { display: block; width: 100%; height: 100%; fill: #15171a; }
+/* The logo on Home is a button: it sinks into the plaque under a finger, then the app's own QR code pops up on a raised card */
+.home-hero .coin { display: block; border-radius: 50%; transition: transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.home-hero .coin img { transition: filter 0.16s; }
+.home-hero .coin:active { transform: translateY(4px) scale(0.97); transition-duration: 0.06s; }
+.home-hero .coin:active img { filter: drop-shadow(0 0 0 #7fa02f) drop-shadow(0 0 0 #6d8f25) drop-shadow(0 0 0 #557019) drop-shadow(0 1px 0 #44590f) drop-shadow(1px 2px 2px var(--badge-cast)); transition-duration: 0.06s; }
 .sheet.float {
-  inset: 0; margin: auto; width: min(360px, 100% - 32px); height: fit-content; padding: 20px 0 6px;
-  border-radius: 32px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
-  transform: scale(0.88); opacity: 0; transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.2s;
+  inset: 0; margin: auto; width: min(372px, 100% - 32px, 88dvh); height: fit-content; padding: 20px; border-radius: 44px;
+  background-image: linear-gradient(145deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 50%, rgba(0, 0, 0, 0.05));
+  box-shadow: 0 28px 60px rgba(0, 0, 0, 0.42), 0 6px 14px rgba(0, 0, 0, 0.2), inset 2px 2px 1px var(--hi), inset -2px -2px 3px rgba(0, 0, 0, 0.14);
+  transform: scale(0.8); opacity: 0; transition: transform 0.28s cubic-bezier(0.2, 0.9, 0.25, 1.15), opacity 0.18s;
 }
+[data-theme="dark"] .sheet.float { background-image: linear-gradient(145deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.03) 50%, rgba(0, 0, 0, 0.2)); }
+.sheet.float .qr { width: 100%; }
 .sheet.float.show { transform: none; opacity: 1; }
 .sheet.float.dragging { transition: none; }
