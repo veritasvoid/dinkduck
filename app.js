@@ -783,7 +783,7 @@ function planAdd(g) {
     <form class="field" data-form="plan-add"><input id="plan-name" name="n" placeholder="Add a name" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button class="btn green" type="submit">Add</button></form>
     ${planHint ? `<p class="hint warn" role="alert">${esc(dupeMsg(planHint))}</p>` : ''}
     ${notIn.length ? `<div class="chips" style="margin-top:14px">${notIn.map(p => `<button class="chip big" data-k="${esc(p.name)}" data-plan-add="${esc(p.name)}">+ ${esc(p.name)}</button>`).join('')}</div>` : ''}
-    <p class="xs muted" style="margin:10px 4px 0">Saved right away.${grp ? ` New names are also kept in ${esc(grp.name)}.` : ''}</p>`;
+    <p class="xs muted" style="margin:10px 4px 0">Saved right away, for this game only.</p>`;
 }
 const inPlan = (g, n) => Object.values(g.players).find(p => sameName(p.name, n));
 function addToPlan(id, names) {
@@ -791,8 +791,6 @@ function addToPlan(id, names) {
   if (!g || !isOrganizer(g) || !names.length) return;
   let order = Math.max(-1, ...Object.values(g.players).map(p => p.order)) + 1;
   const add = Object.fromEntries(names.map(n => [uid() + order, { name: n, active: true, order: order++ }]));
-  const grp = g.group && findGroup(g.group);
-  if (grp) { for (const n of names) if (!inGroup(grp, n)) grp.players.push({ name: n, last: null }); saveGroups(); }
   const before = structuredClone(games[id]);
   Object.assign(games[id].players, add);
   render(true);
@@ -801,7 +799,7 @@ function addToPlan(id, names) {
     .catch(e => { console.error(e); if (games[id]) games[id] = before; render(true); toast(SAVE_FAILED); });
 }
 
-// Taking someone out, saved at once too. They stay in the group, so they're one tap away below if it was a mistake.
+// Taking someone out, saved at once too. Someone from the group is one tap away below if it was a mistake.
 function takeFromPlan(id, n) {
   const g = planById(id);
   if (!g || !isOrganizer(g)) return;
@@ -1303,7 +1301,7 @@ function viewPlayers() {
     <label class="caps" for="late-name">Add a player</label>
     <form class="field" data-form="late-add"><input id="late-name" name="n" placeholder="Name" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button class="btn green" type="submit">Add</button></form>
     ${lateHint ? `<p class="hint warn" role="alert">${esc(dupeMsg(lateHint))}</p>` : ''}
-    <p class="xs muted" style="margin:8px 4px 0">They join from the next round.${gameGroup() ? ` New names are also saved to ${esc(gameGroup().name)}.` : ''}</p>
+    <p class="xs muted" style="margin:8px 4px 0">They join from the next round, for this game only.</p>
   </section>`}
   <section>
     <div class="card"><ul class="plist">${ids.map((id, i) => {
@@ -1329,13 +1327,13 @@ function lateFromGroup() {
     <p class="xs muted" style="margin:10px 4px 0">Tap their name. They join from the next round.</p>
   </section>`;
 }
-// Remember who played today in this game's group, and add anyone new to it.
+// Remember who played today in this game's group. Anyone new stays in this game only: a group changes only when it's edited.
 function noteInGroup(names) {
   const g = gameGroup();
   if (!g) return;
   for (const n of names) {
     const p = inGroup(g, n);
-    if (p) p.last = today(); else g.players.push({ name: cleanPerson(n), last: today() });
+    if (p) p.last = today();
   }
   saveGroups();
 }
@@ -1547,7 +1545,7 @@ function renderSheet() {
         <label class="caps" for="newp-name">Their name</label>
         <div class="field"><input id="newp-name" name="n" value="${esc(sheetState.value || '')}" maxlength="30" autocomplete="off" autocapitalize="words" enterkeyhint="done"></div>
         ${sheetState.dupe ? `<p class="hint warn" role="alert">There's already a ${esc(sheetState.dupe)} in ${esc(g.name)}. If this is someone else, add a last initial, like “${esc(sheetState.dupe)} B”.</p>` : ''}
-        <div class="set-h sw-row"><span class="b">Keep them in ${esc(g.name)} for next time</span><button type="button" class="toggle sw ${sheetState.keep ? '' : 'off'}" data-act="newp-keep" aria-pressed="${sheetState.keep}" aria-label="Keep them in the group"></button></div>
+        <p class="xs muted" style="margin:10px 4px 18px">For this game only. To keep them for next time, use Edit group.</p>
         <button class="btn" type="submit">Add and tick</button>
       </form></div>`);
   } else if (sheetState.type === 'paste') {
@@ -2070,14 +2068,8 @@ document.addEventListener('click', e => {
     case 'import-yes': return importGroup(sheetState?.group);
     case 'place-toggle': placeOpen = !placeOpen; return render(true);
     case 'newp': {
-      openSheet({ type: 'newp', keep: true, value: '' });
+      openSheet({ type: 'newp', value: '' });
       typeIn('#newp-name');
-      return;
-    }
-    case 'newp-keep': {
-      sheetState.keep = !sheetState.keep;
-      sheetState.value = $('#newp-name')?.value || '';
-      t.classList.toggle('off', !sheetState.keep); t.setAttribute('aria-pressed', String(sheetState.keep));
       return;
     }
     case 'start': return takeTyped() ? startGame() : undefined;
@@ -2413,7 +2405,6 @@ document.addEventListener('submit', e => {
     const dupe = inGroup(g, n)?.name || draft.names.find(x => sameName(x, n));
     if (dupe) { sheetState.dupe = dupe; sheetState.value = dupe + ' '; renderSheet(); const el = $('#newp-name'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } return; }
     draft.names.push(n);
-    if (sheetState.keep) { g.players.push({ name: n, last: null }); saveGroups(); }
     closeSheet(); hereFilter = '';
     render(true);
     toast(`${n} added and ticked`);

@@ -564,8 +564,6 @@ body.focus nav.tabs { display: none; }
 .chip.big { min-height: 52px; padding: 0 20px; font-size: calc(17px * var(--ts)); }
 .rm { min-height: 44px; padding: 0 16px; margin-right: -4px; font-size: calc(14px * var(--ts)); }
 .grp-list .nm { font-size: calc(18px * var(--ts)); }
-.sw-row { margin: 18px 4px 20px; }
-.sw-row .b { white-space: normal; line-height: 1.35; }
 
 /* Small phones: keep the header on one line */
 @media (max-width: 374px) {

@@ -40,7 +40,7 @@ The line under the name on the home screen changes every 15 minutes; edit the li
 - Ending the day shows everyone the final standings before the game is gone
 - My groups: each organizer keeps their own groups on their phone (Barney Farms, Greg's Frontier crew...).
   Tap Start a game, then your group, tick who's here, Start. A group remembers its usual place and courts and who
-  played last. Newcomers can be added on the spot, and the rest of the group shows as one-tap late arrivals.
+  played last. Newcomers can be added on the spot, for that game only (a group changes only in Edit group), and the rest of the group shows as one-tap late arrivals.
   "Send a copy to a helper" shares a link that adds the group to another phone (or paste it under
   "Add a group someone shared with you", e.g. into the home screen app on iPhone). Groups never go to the database.
 - Same name twice: the place shows with a game's name, so "Tuesday" at Barney Farms and "Tuesday" at MN are easy to
