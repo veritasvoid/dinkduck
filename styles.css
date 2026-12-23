@@ -693,6 +693,9 @@ body.nogame nav.tabs { display: none; }
 
 /* Sitting out: a warm tint so the names stand out from the court cards */
 .chip.sit { background: color-mix(in srgb, var(--mustard) 38%, var(--paper)); color: var(--ink); }
+/* On a scheduled game, the organizer taps a name to take them out */
+.chip.out { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+.chip.out i { font-style: normal; font-size: max(12px, calc(12px * var(--ts))); color: var(--muted); }
 [data-theme="dark"] .chip.sit { background: color-mix(in srgb, var(--mustard) 22%, var(--paper)); }
 
 /* Finished games: a soft green wash and a Final tag, so they read as done at a glance */

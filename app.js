@@ -765,7 +765,11 @@ function viewPlan() {
   </section>
   <section>
     <div class="sec-h"><span class="caps">Coming so far · ${ps.length}</span></div>
-    <div class="chips">${ps.map(p => `<span class="chip sit">${me && sameName(p.name, me) ? `<span class="me-name">${esc(p.name)}</span>` : esc(p.name)}</span>`).join('')}</div>
+    <div class="chips">${ps.map(p => {
+      const n = me && sameName(p.name, me) ? `<span class="me-name">${esc(p.name)}</span>` : esc(p.name);
+      return org ? `<button class="chip sit out" data-k="${esc(p.name)}" data-plan-out="${esc(p.name)}" aria-label="Take ${esc(p.name)} out">${n}<i aria-hidden="true">✕</i></button>` : `<span class="chip sit" data-k="${esc(p.name)}">${n}</span>`;
+    }).join('')}</div>
+    ${org ? '<p class="xs muted" style="margin:10px 4px 0">Tap a name to take them out.</p>' : ''}
     ${org ? planAdd(g) : ''}
   </section>
   ${org ? '<button class="btn soft end-day" data-act="plan-cancel">Cancel this game</button>' : ''}`;
@@ -779,7 +783,7 @@ function planAdd(g) {
     <form class="field" data-form="plan-add"><input id="plan-name" name="n" placeholder="Add a name" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button class="btn green" type="submit">Add</button></form>
     ${planHint ? `<p class="hint warn" role="alert">${esc(dupeMsg(planHint))}</p>` : ''}
     ${notIn.length ? `<div class="chips" style="margin-top:14px">${notIn.map(p => `<button class="chip big" data-k="${esc(p.name)}" data-plan-add="${esc(p.name)}">+ ${esc(p.name)}</button>`).join('')}</div>` : ''}
-    <p class="xs muted" style="margin:10px 4px 0">Saved right away.${grp ? ` New names are also kept in ${esc(grp.name)}.` : ''} To take someone out, use the Change button above.</p>`;
+    <p class="xs muted" style="margin:10px 4px 0">Saved right away.${grp ? ` New names are also kept in ${esc(grp.name)}.` : ''}</p>`;
 }
 const inPlan = (g, n) => Object.values(g.players).find(p => sameName(p.name, n));
 function addToPlan(id, names) {
@@ -794,6 +798,22 @@ function addToPlan(id, names) {
   render(true);
   const total = Object.keys(games[id].players).length;
   slowNote(store.update(`games/${id}/players`, add)).then(() => toast(`${names.join(', ')} added. ${total} coming`))
+    .catch(e => { console.error(e); if (games[id]) games[id] = before; render(true); toast(SAVE_FAILED); });
+}
+
+// Taking someone out, saved at once too. They stay in the group, so they're one tap away below if it was a mistake.
+function takeFromPlan(id, n) {
+  const g = planById(id);
+  if (!g || !isOrganizer(g)) return;
+  const pid = Object.keys(g.players).find(k => sameName(g.players[k].name, n));
+  if (!pid) return;
+  if (Object.keys(g.players).length < 2) return toast('A game needs at least one player. To drop it, tap Cancel this game.');
+  planHint = null;
+  const before = structuredClone(games[id]);
+  delete games[id].players[pid];
+  render(true);
+  const total = Object.keys(games[id].players).length;
+  slowNote(store.update(`games/${id}/players`, { [pid]: null })).then(() => toast(`${n} is out. ${total} coming`))
     .catch(e => { console.error(e); if (games[id]) games[id] = before; render(true); toast(SAVE_FAILED); });
 }
 
@@ -1932,6 +1952,7 @@ document.addEventListener('click', e => {
   if (d.useName) { draft.name = d.useName; shownHtml = null; return render(true); }
   if (d.month) { calMonth = d.month; return render(true); }
   if (d.day) { draft.when = 'later'; draft.day = d.day; closeDrops(); return render(true); }
+  if (d.planOut) return takeFromPlan(screen?.id, d.planOut);
   if (d.planAdd) { planHint = null; return addToPlan(screen?.id, [d.planAdd]); }
   if (d.plan) { planHint = null; screen = { kind: 'plan', id: d.plan }; tab = 'home'; window.scrollTo(0, 0); return render(true); }
   if (d.groupStart) return openHere(d.groupStart);
