@@ -23,6 +23,8 @@ The line under the name on the home screen changes every 15 minutes; edit the li
   tap one to follow it or start your own. A `?game=<id>` link jumps straight in
 - Share, on Courts, Players and a scheduled game's page, shows a QR code that opens the game in the phone's browser when scanned,
   and a button to send the same link in a text. The code is made on the phone, with no outside service
+- The logo on Home is a button: it presses in and a QR code for the app itself pops up, so it works with no game going.
+  Tap anywhere to close it
 - Live rounds, upcoming matchups, sit-outs and scores on everyone's phone
 - The organizer lets players edit (one by one, or everyone in the game); others can only watch. Each score
   shows who entered it. Everyone can still watch. See "Who can change what" below

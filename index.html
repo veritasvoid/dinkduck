@@ -20,7 +20,7 @@
   <link rel="modulepreload" href="vendor/firebase.js?v=11">
   <link rel="modulepreload" href="smooth.js?v=1">
   <link rel="modulepreload" href="vendor/qrcode.js?v=1">
-  <link rel="stylesheet" href="styles.css?v=45">
+  <link rel="stylesheet" href="styles.css?v=46">
   <!-- Sets the theme before first paint so dark mode doesn't flash light. -->
   <script src="theme.js?v=16"></script>
   <script src="lines.js?v=5"></script>
@@ -52,7 +52,7 @@
   <div class="home-hero">
     <div class="sun"></div>
     <div class="hero-btns"></div>
-    <div class="coin"><img class="on-light" decoding="sync" src="icons/logo-light-512.webp" alt="Dink&amp;Duck logo" onerror="this.onerror=null;this.src='icons/logo-256.png'"><img class="on-dark" decoding="sync" src="icons/logo-dark-512.webp" alt="Dink&amp;Duck logo" onerror="this.onerror=null;this.src='icons/logo-256.png'"></div>
+    <button class="coin" data-act="app-qr" aria-label="Show the app's QR code"><img class="on-light" decoding="sync" src="icons/logo-light-512.webp" alt="" onerror="this.onerror=null;this.src='icons/logo-256.png'"><img class="on-dark" decoding="sync" src="icons/logo-dark-512.webp" alt="" onerror="this.onerror=null;this.src='icons/logo-256.png'"></button>
     <div class="brand big">Dink<span>&amp;</span>Duck</div>
     <p class="dedication"></p>
     <script>ddLines.show(); ddSun.show();</script>
@@ -69,6 +69,6 @@
   <div class="scrim" id="scrim" hidden></div>
   <div class="sheet" id="sheet" role="dialog" aria-modal="true" hidden></div>
   <div class="toast" id="toast" role="status"></div>
-  <script type="module" src="app.js?v=48"></script>
+  <script type="module" src="app.js?v=49"></script>
 </body>
 </html>
