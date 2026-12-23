@@ -20,7 +20,9 @@ The line under the name on the home screen changes every 15 minutes; edit the li
   everyone, with a link to share. On the day the organizer opens it, ticks who's here and starts it; the rounds are made then.
   Only the organizer's phone can change, start or cancel it. One that never starts clears at midnight that day
 - Several games at once: the home screen lists every game running today (location, players, round);
-  tap one to follow it or start your own. A `?game=<id>` link (Share link button) jumps straight in
+  tap one to follow it or start your own. A `?game=<id>` link jumps straight in
+- Share, on Courts, Players and a scheduled game's page, shows a QR code that opens the game in the phone's browser when scanned,
+  and a button to send the same link in a text. The code is made on the phone, with no outside service
 - Live rounds, upcoming matchups, sit-outs and scores on everyone's phone
 - The organizer lets players edit (one by one, or everyone in the game); others can only watch. Each score
   shows who entered it. Everyone can still watch. See "Who can change what" below
@@ -69,6 +71,7 @@ Plain static files, no build step. `scheduler.js` is the rotation logic, `app.js
 `motion.js` the button animations (tab and switch highlights that glide, on/off knobs that stretch),
 `fonts/` Inter and Bricolage Grotesque (Open Font License), `store.js` the sync layer and anonymous sign-in, `push.js` the alerts on the phone, `config.js` the Firebase and push settings.
 `vendor/firebase.js` is Firebase 13.5.1 (app, database, auth) bundled with esbuild.
+`vendor/qrcode.js` is qrcode-generator 2.0.4 (MIT), which draws the Share QR code, bundled the same way.
 `worker/push-worker.js` is the Cloudflare Worker that sends the alerts (not used by GitHub Pages).
 
 ## Live sync setup (Firebase, free tier)
