@@ -765,7 +765,10 @@ function viewHome() {
   return `
   ${homeHero()}
   <button class="btn home-go" data-act="start-page">${PLAY}Start a game</button>
-  <button class="linkbtn plan-link" data-act="schedule-page">${CAL}Schedule one for later</button>
+  <div class="home-more">
+    <button class="linkbtn plan-link" data-act="schedule-page">${CAL}Schedule one for later</button>
+    <button class="qr-mini" data-act="app-qr" aria-label="Show the app's QR code">${qrSvg(appLink())}</button>
+  </div>
   ${live}
   ${soon}`;
 }
@@ -1399,6 +1402,7 @@ function stepBack() {
 let shownSheet = null;
 function drawSheet(html) {
   const sh = $('#sheet'), { type } = sheetState;
+  sh.classList.toggle('float', type === 'app-qr'); // a card in the middle of the screen, not a panel from the bottom
   settle(() => {
     if (sh.firstChild && shownSheet === type) return patch(sh, html);
     sh.innerHTML = html; sh.scrollTop = 0; shownSheet = type;
@@ -1552,6 +1556,11 @@ function renderSheet() {
         <button class="btn plain" data-act="restart">Start over with the same players</button>
         <button class="btn plain" data-act="close">Keep playing</button>
       </div></div>`);
+  } else if (sheetState.type === 'app-qr') {
+    drawSheet(`<div class="wrap">
+      <div class="sheet-h"><div class="lg b">Share the app</div><button class="x" data-act="close" aria-label="Close">✕</button></div>
+      <div class="qr">${qrSvg(appLink())}</div>
+      <p class="muted qr-p">Scan with a phone's camera to open Dink&amp;Duck.</p></div>`);
   } else if (sheetState.type === 'share') {
     const it = shareInfo(sheetState.id);
     if (!it) return closeSheet();
@@ -2025,6 +2034,7 @@ document.addEventListener('click', e => {
     case 'lobby': screen = null; tab = 'home'; window.scrollTo(0, 0); return render(true);
     case 'new-game': clearDraft(); draft.when = screen?.later ? 'later' : 'now'; screen = { kind: 'setup' };
       draft.location = homePlace(); draft.winBy = 2; placeOpen = false; window.scrollTo(0, 0); return render(true);
+    case 'app-qr': return openSheet({ type: 'app-qr' });
     case 'share': return openSheet({ type: 'share', id: gameId });
     case 'share-send': { const it = shareInfo(sheetState?.id); return it && shareLink(it.url, it.text); }
     case 'save-score': return saveScore();
@@ -2456,17 +2466,18 @@ function shareInfo(id) {
   return { url: link.href, title: gameTitle(g), text: `Dink&Duck: ${gameTitle(g)}${place}${when}` };
 }
 // A link as a QR code, made on the phone, so it works without signal. Always dark on white (see .qr), or cameras
-// struggle with it in dark mode. The sheet redraws with every live change, so the last one is kept.
-let lastQr = { url: '', svg: '' };
+// struggle with it in dark mode. Screens redraw with every live change, so each one is made once.
+const qrs = new Map();
+const appLink = () => new URL('./', location.href).href; // the app itself, with no game in it
 function qrSvg(url) {
-  if (lastQr.url === url) return lastQr.svg;
+  if (qrs.has(url)) return qrs.get(url);
   const qr = qrcode(0, 'M'); // 0: the smallest size the link fits in
   qr.addData(url); qr.make();
   const n = qr.getModuleCount(), edge = 4; // the blank edge cameras need
   let path = '';
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.isDark(y, x)) path += `M${x + edge} ${y + edge}h1v1h-1z`;
-  const svg = `<svg viewBox="0 0 ${n + 2 * edge} ${n + 2 * edge}" role="img" aria-label="QR code for this game's link" shape-rendering="crispEdges"><path d="${path}"/></svg>`;
-  lastQr = { url, svg };
+  const svg = `<svg viewBox="0 0 ${n + 2 * edge} ${n + 2 * edge}" role="img" aria-label="QR code" shape-rendering="crispEdges"><path d="${path}"/></svg>`;
+  qrs.set(url, svg);
   return svg;
 }
 async function shareLink(url, text) {
