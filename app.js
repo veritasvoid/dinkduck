@@ -84,7 +84,8 @@ function scoreProblem(a, b, winBy = winByOf(S)) {
 let store;
 let S = null;            // the game this phone is following (normalized), or null
 let gameId = null;       // its id under dinkduck/games/
-let games = {};          // every game running today, for the home list
+let games = {};          // every game in the database; the screens only ever show knownGame ones
+let gamesSeen = false;   // the list above has arrived
 let unwatchGame = null;
 const GAME_KEY = 'dinkduck.game'; // last game this phone followed, so reopening the app goes straight back
 let tab = 'home';      // 'home' | 'live' | 'standings' | 'players'
@@ -98,6 +99,22 @@ let courts = (() => {
     return usedBefore ? ['Barney Farms', 'Frontier Family Park'] : [];
   } catch { return []; }
 })();
+// Home shows only the games this phone started or opened (from a link, a QR code or a pasted link), so nobody sees
+// a stranger's. The ones it opened are kept on the phone: { <game id>: the day it was last opened }.
+const OPENED_KEY = 'dinkduck.opened';
+const loadOpened = () => { try { return JSON.parse(localStorage.getItem(OPENED_KEY) || 'null'); } catch { return null; } };
+// A phone from before this list existed keeps the games it could see at that moment. Until those have arrived
+// nothing is written down, so closing the app early doesn't lose them.
+let keepOld = (() => { try { return !loadOpened() && [ME_KEY, GAME_KEY, COURTS_KEY, 'dinkduck.uid'].some(k => localStorage.getItem(k) != null); } catch { return false; } })();
+let opened = obj(loadOpened());
+function rememberGames(...ids) {
+  opened = { ...obj(loadOpened()), ...opened }; // another tab may have added some
+  for (const id of ids) opened[id] = today();
+  const old = addDays(today(), -PLAN_AHEAD - 30);
+  for (const id of Object.keys(opened)) if (!(opened[id] > old)) delete opened[id];
+  if (!keepOld) try { localStorage.setItem(OPENED_KEY, JSON.stringify(opened)); } catch {}
+}
+const knownGame = (id, g) => isLocal() || Object.hasOwn(opened, id) || (!!g.owner && g.owner === myUid());
 const saveCourts = () => { try { localStorage.setItem(COURTS_KEY, JSON.stringify(courts)); } catch {} };
 const cleanCourt = n => String(n || '').trim().replace(/\s+/g, ' ').slice(0, COURT_MAX);
 const courtIndex = n => courts.findIndex(c => c.toLowerCase() === n.toLowerCase());
@@ -260,7 +277,7 @@ function lockedReason() {
   if (!isAllowed(pid)) return 'The organizer hasn\'t let you edit yet. They can do it in Game options on the Courts tab.';
   return 'Hang on, linking this phone…';
 }
-const gamesWhere = test => Object.entries(games).filter(([, g]) => g && g.players && test(g))
+const gamesWhere = test => Object.entries(games).filter(([id, g]) => g && g.players && knownGame(id, g) && test(g))
   .map(([id, g]) => ({ id, ...normalize(structuredClone(g)) }));
 const todaysGames = () => gamesWhere(g => g.day === today() && g.planned !== true).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
@@ -281,7 +298,7 @@ const gameTitle = g => g?.name || g?.location || 'Game';
 // Where it is, when the name doesn't already say so.
 const gamePlace = g => (g?.location && !sameName(g.location, gameTitle(g)) ? g.location : '');
 const fullTitle = g => [gameTitle(g), gamePlace(g)].filter(Boolean).join(' · ');
-// That day's other games with this name, scheduled ones included. `clash` can't be told apart from it: same place, or one of them has no place.
+// That day's other games on this phone with this name, scheduled ones included. `clash` can't be told apart from it: same place, or one of them has no place.
 // `twin` is at a different place, which is fine because the place is shown with the name.
 function sameNamed(title, place, exceptId = null, day = today()) {
   const n = cleanCourt(title);
@@ -736,7 +753,7 @@ function viewPlan() {
     <button class="btn plain" data-act="plan-edit">Change day, place or players</button>`
     : '<button class="btn plain" data-act="plan-share">Share</button>'}
     <p class="xs muted" style="margin:10px 4px 0">${org
-    ? isToday ? 'Tick who showed up, then start. The rounds are made for whoever is here.' : `On the day, open this game, tick who showed up and start it. Only this phone can change or start it.`
+    ? isToday ? 'Tick who showed up, then start. The rounds are made for whoever is here.' : 'Share it so your players can see it on their phones. On the day, open this game, tick who showed up and start it. Only this phone can change or start it.'
     : `To change anything, ask ${who}. The rounds show up here once they start the game.`}</p>
   </section>
   <section>
@@ -766,6 +783,7 @@ function viewHome() {
   ${homeHero()}
   <button class="btn home-go" data-act="start-page">${PLAY}Start a game</button>
   <button class="linkbtn plan-link" data-act="schedule-page">${CAL}Schedule one for later</button>
+  <button class="linkbtn plan-link" data-act="game-paste">${LINK}Open a game link</button>
   ${live}
   ${soon}`;
 }
@@ -1117,7 +1135,7 @@ function nameNote() {
     return `<div class="hint warn">${esc(clashText(clash))} Pick a different name so nobody opens the wrong one.${free ? `<button class="chip use-name" data-use-name="${esc(free)}">Use “${esc(free)}”</button>` : ''}</div>`;
   }
   if (twin) return `<p class="xs muted" style="margin:8px 4px 0">There's also a “${esc(gameTitle(twin))}” at ${esc(twin.location)} ${onDay(twin.day)}. Yours will show ${esc(draft.location)} under its name.</p>`;
-  return '<p class="xs muted" style="margin:8px 4px 0">Everyone sees this name on the home screen.</p>';
+  return '<p class="xs muted" style="margin:8px 4px 0">Everyone you share the game with sees this name.</p>';
 }
 // The Start button's words and whether it can be tapped: a name first, then at least 4 players
 // (1 is enough to schedule a game for later).
@@ -1478,14 +1496,15 @@ function renderSheet() {
         <button class="btn" type="submit">Add and tick</button>
       </form></div>`);
   } else if (sheetState.type === 'paste') {
+    const forGame = sheetState.game;
     drawSheet(`<div class="wrap"><div class="grab"></div>
-      <div class="sheet-h"><div class="lg b">Add a group</div><button class="x" data-act="close" aria-label="Close">✕</button></div>
-      <p class="muted" style="margin-top:0">Did someone send you a group link? Copy it (press and hold the link, then Copy) and paste it here.</p>
+      <div class="sheet-h"><div class="lg b">${forGame ? 'Open a game' : 'Add a group'}</div><button class="x" data-act="close" aria-label="Close">✕</button></div>
+      <p class="muted" style="margin-top:0">Did someone send you a ${forGame ? 'game' : 'group'} link? Copy it (press and hold the link, then Copy) and paste it here.${forGame ? ' The game then stays on your Home screen until it ends.' : ''}</p>
       <form data-form="paste" class="stack">
         <div class="field"><input id="paste-link" name="n" placeholder="Paste the link here" autocomplete="off" autocapitalize="off" enterkeyhint="done"></div>
-        ${sheetState.bad ? '<p class="hint warn" role="alert">That doesn\'t look like a group link. Ask them to send it again.</p>' : ''}
+        ${sheetState.bad ? `<p class="hint warn" role="alert">${sheetState.bad === 'over' ? 'That game has ended or was cancelled.' : `That doesn't look like a ${forGame ? 'game' : 'group'} link. Ask them to send it again.`}</p>` : ''}
         ${navigator.clipboard?.readText ? '<button class="btn plain" type="button" data-act="paste-read">Paste from clipboard</button>' : ''}
-        <button class="btn" type="submit">Add group</button>
+        <button class="btn" type="submit">${forGame ? 'Open game' : 'Add group'}</button>
       </form></div>`);
   } else if (sheetState.type === 'import') {
     const g = sheetState.group, have = findGroup(g.id) || groups.find(x => sameName(x.name, g.name));
@@ -1798,7 +1817,7 @@ function savePlan(s) {
   delete s.rounds;
   const edited = !!draft.planId;
   const before = games[id];
-  games[id] = s;
+  games[id] = s; rememberGames(id);
   clearDraft(); hereFilter = '';
   screen = { kind: 'plan', id }; tab = 'home';
   render(true); window.scrollTo(0, 0);
@@ -1944,6 +1963,7 @@ document.addEventListener('click', e => {
       screen = null; render(true); window.scrollTo(0, 0);
       return toast(`${g?.name || 'Group'} deleted`);
     }
+    case 'game-paste': return openSheet({ type: 'paste', game: true });
     case 'group-paste': return openSheet({ type: 'paste' });
     case 'paste-read':
       return navigator.clipboard.readText().then(t => { const el = $('#paste-link'); if (el) el.value = t; importFromText(t); }).catch(() => toast('Press and hold the box, then Paste'));
@@ -2092,9 +2112,21 @@ function parseGroupLink(text) {
     return g.name ? g : null;
   } catch { return null; }
 }
+// A pasted link, from either paste sheet: a game's opens it, a group's asks to add it.
 function importFromText(text) {
+  const bad = why => { sheetState = { type: 'paste', game: sheetState?.game, bad: why }; renderSheet(); };
+  const id = String(text || '').match(/[?&]game=([\w-]{4,40})/)?.[1];
+  if (id) {
+    const g = games[id];
+    if (gamesSeen && (!g || isOver(g))) return bad('over');
+    closeSheet();
+    if (planById(id)) { rememberGames(id); screen = { kind: 'plan', id }; tab = 'home'; }
+    else { screen = null; openGame(id); tab = 'live'; }
+    window.scrollTo(0, 0);
+    return render(true);
+  }
   const g = parseGroupLink(text);
-  if (!g) { sheetState = { type: 'paste', bad: true }; return renderSheet(); }
+  if (!g) return bad('link');
   sheetState = { type: 'import', group: g };
   renderSheet();
 }
@@ -2395,6 +2427,7 @@ function openGame(id) {
   if (unwatchAccess) { unwatchAccess(); unwatchAccess = null; }
   access = {}; claimTried = null;
   gameId = id || null;
+  if (gameId) rememberGames(gameId);
   S = null; hadSession = false; liveSeen = false; lastRaw = null;
   const snap = gameId && !isLocal() ? loadSnap(gameId) : null;
   if (snap) { S = snap.s; access = snap.access; }
@@ -2527,7 +2560,9 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
     clearTimeout(offTimer);
     if (on) { if (offline) { offline = false; render(); } } else offTimer = setTimeout(() => { offline = true; render(); }, 4000); });
   store.onAuth(() => { watchAccess(); claimTried = null; claimSelf(); render(); });
-  store.watch('games', v => { games = v || {}; cleanupOldGames();
+  store.watch('games', v => { games = v || {}; gamesSeen = true;
+    if (keepOld) { keepOld = false; rememberGames(...Object.keys(games).filter(id => !isOver(obj(games[id])))); }
+    cleanupOldGames();
     // The scheduled game on this screen has just been started: go to its courts.
     const on = screen?.kind === 'plan' && games[screen.id];
     if (on && !on.planned && on.day === today()) { const id = screen.id; screen = null; if (sheetState) closeSheet(); openGame(id); tab = 'live'; window.scrollTo(0, 0); }
