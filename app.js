@@ -222,10 +222,27 @@ const playerByName = n => S && Object.keys(S.players).find(id => sameName(S.play
 // Another phone already has this player's name in this game.
 const takenElsewhere = pid => !!pid && !!access.claims?.[pid] && access.claims[pid] !== myUid();
 
+// "Are you Tom or Tom P?" Asked once per game, when a player's name is close to this phone's but it isn't clear which
+// one it is. The answer becomes this phone's name.
+const ASKED_KEY = 'dinkduck.asked'; // the last game it was asked in
+function closeNames() {
+  if (!S || !me) return [];
+  try { if (localStorage.getItem(ASKED_KEY) === gameId) return []; } catch {}
+  const close = Object.values(S.players).map(p => p.name).filter(n => similar(n, me));
+  return close.length === 1 && sameName(close[0], me) ? [] : close;
+}
+const canAsk = () => booted && liveSeen && !screen && tab !== 'home' && !sheetState && !pressing && !typing() && closeNames().length > 0;
+let askSoon;
+function askWhich() {
+  clearTimeout(askSoon);
+  if (canAsk()) askSoon = setTimeout(() => { if (canAsk()) openSheet({ type: 'which', game: gameId, names: closeNames() }); }, 350); // once the screen has slid in
+}
+
 // Link this phone to the player with its name, if nobody else has. Runs whenever the game, the
 // access list or the phone's name changes. Picking another name moves the link.
 function claimSelf() {
   if (!S || !S.owner || isLocal() || !myUid() || !access.loaded) return;
+  if (closeNames().length) return; // not before it's clear who this is
   const pid = me ? playerByName(me) : null;
   const cur = myPlayer();
   if (pid === cur && (pid || !access.phones?.[myUid()])) return;
@@ -339,6 +356,11 @@ function autoHint() {
 // Two names are the same player if they match ignoring capitals and extra spaces ("mike  b" = "Mike B").
 const sameName = (a, b) => normName(a) === normName(b);
 function normName(n) { return String(n ?? '').trim().replace(/\s+/g, ' ').toLowerCase(); }
+// Same first name, and nothing after it that differs: "Tom" is close to "Tom P", "Tom P" to "Tom Parker", not to "Tom B".
+function similar(a, b) {
+  const x = normName(a).split(' '), y = normName(b).split(' ');
+  return !!x[0] && x[0] === y[0] && x.slice(0, y.length).every((w, i) => w.startsWith(y[i]) || y[i].startsWith(w));
+}
 const dupeMsg = n => `There's already a ${n}. If this is someone else, add a last initial, like “${n} B”.`;
 function shortDate(d) {
   if (!d) return '';
@@ -624,6 +646,7 @@ function render(force = false) {
   if (sheetState && sheetState.type !== 'newp' && sheetState.type !== 'paste' && !(sheetState.type === 'options' && document.activeElement?.id === 'game-rename') && document.activeElement?.id !== 'me-name') renderSheet();
   fitBottomBar();
   trackBack();
+  askWhich();
 }
 
 // Whatever floats at the bottom (the Start button or the tabs) sits on its own layer over the page.
@@ -1318,7 +1341,9 @@ function openSheet(state) {
   trackBack();
 }
 function closeSheet() {
+  const asked = sheetState?.type === 'which' && sheetState.game;
   sheetState = null;
+  if (asked) { try { localStorage.setItem(ASKED_KEY, asked); } catch {} claimSelf(); } // answered or closed: don't ask again
   const sh = $('#sheet'), sc = $('#scrim');
   if (sh.contains(document.activeElement)) document.activeElement.blur(); // the keyboard leaves with the sheet, not after it
   settling?.cancel();
@@ -1509,6 +1534,13 @@ function renderSheet() {
         <button class="btn" data-act="group-del-yes">Delete group</button>
         <button class="btn plain" data-act="close">Keep it</button>
       </div></div>`);
+  } else if (sheetState.type === 'which') {
+    const { names } = sheetState, one = names.length === 1;
+    const list = one ? names[0] : `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`;
+    drawSheet(`<div class="wrap"><div class="grab"></div>
+      <div class="sheet-h"><div class="lg b">Are you ${esc(list)}?</div><button class="x" data-act="close" aria-label="Close">✕</button></div>
+      <div class="stack">${names.map(n => `<button class="btn" data-which="${esc(n)}">${one ? 'Yes, I\'m ' : ''}${esc(n)}</button>`).join('')}
+        <button class="btn plain" data-act="close">${one ? 'No' : names.length === 2 ? 'Neither' : 'None of these'}</button></div></div>`);
   } else if (sheetState.type === 'locked') {
     drawSheet(`<div class="wrap"><div class="grab"></div>
       <div class="sheet-h"><div><div class="lg b">Watching only</div></div><button class="x" data-act="close" aria-label="Close">✕</button></div>
@@ -1889,6 +1921,7 @@ document.addEventListener('click', e => {
   if (d.gwinBy) { const g = findGroup(screen?.gid); if (g) { g.winBy = +d.gwinBy === 1 ? 1 : 2; saveGroups(); } return render(true); }
   if (d.del) { draft.names.splice(+d.del, 1); addHint = null; return render(true); }
   if (t.id === 'me-chip') return openSheet({ type: 'me' });
+  if (d.which) { setMe(d.which); push.refresh(store, me, gameId); closeSheet(); return render(true); }
   if (d.me) { setMe(d.me); push.refresh(store, me, gameId); claimSelf(); sheetState = { type: 'me' }; renderSheet(); render(true); return; }
   if (d.allowAll !== undefined) return store.put(`access/${gameId}/allowAll`, access.allowAll === true ? null : true).catch(() => toast('Could not save. Check your connection.'));
   if (d.allow) return store.put(`access/${gameId}/allowed/${d.allow}`, access.allowed?.[d.allow] === true ? null : true).catch(() => toast('Could not save. Check your connection.'));

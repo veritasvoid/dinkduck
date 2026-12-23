@@ -103,6 +103,9 @@ has a name picked (the name button at the top right, the same one used for alert
   court and change the lineup (late arrivals, who left, courts, reshuffles) from their own phone.
 - **Everyone else** (not let in, or not in the game) can watch but not change anything.
 
+If a player's name is close to the phone's but it isn't clear which one it is (Tom and Tom P), the app asks "Are you Tom
+or Tom P?" once in that game. The answer becomes the phone's name, for highlights, scores and alerts.
+
 A phone is linked to a player when it opens the game with that player's name picked. **Two phones with
 the same name:** the first phone to open the game as that player gets it; the second can only watch and
 is told the name is taken. If that's the wrong phone (someone picked your name, or you switched
