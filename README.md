@@ -3,7 +3,7 @@
 Popcorn-style pickleball round robin for the crew. Dedicated to anyone who has lost points to inanimate objects.
 The line under the name on the home screen changes every 15 minutes; edit the list in `lines.js`.
 
-- Home screen: the logo, "Start a game", "Schedule one for later", today's live games and the ones coming up. "Start a game"
+- Home screen: the logo, "Start a game", "Schedule one for later", "Open a game link", then your live games and the ones coming up. "Start a game"
   opens a page with your groups (who's in each and when it last played), a one-off game, and a link to add a
   shared group.
   A sun travels over the logo from sunrise to sunset with the sunrise and sunset times beside it, and a moon
@@ -16,11 +16,13 @@ The line under the name on the home screen changes every 15 minutes; edit the li
   make it your **home court**: it fills in on its own for a new game or group, and you pick another place from
   the dropdown when you play somewhere else
 - Schedule a game for later: "Schedule one for later" on the home screen, or the **When** line while setting up a game. Pick a day
-  (up to 90 days ahead) from the small calendar and a time from the wheel, both needed, and whoever is coming so far (one name is enough). It shows under Coming up for
-  everyone, with a link to share. On the day the organizer opens it, ticks who's here and starts it; the rounds are made then.
+  (up to 90 days ahead) from the small calendar and a time from the wheel, both needed, and whoever is coming so far (one name is enough). It shows under Coming up on
+  the organizer's phone and on every phone that opens its link. On the day the organizer opens it, ticks who's here and starts it; the rounds are made then.
   Only the organizer's phone can change, start or cancel it. One that never starts clears at midnight that day
-- Several games at once: the home screen lists every game running today (location, players, round);
-  tap one to follow it or start your own. A `?game=<id>` link jumps straight in
+- Several games at once: the home screen lists only the games this phone started or opened, so nobody sees a stranger's.
+  A game gets there by opening its `?game=<id>` link or QR code, or by pasting the link under "Open a game link" (needed in the home
+  screen app on iPhone, since links open in Safari there). The list is kept on the phone (`dinkduck.opened`); it hides
+  other games, it doesn't lock them
 - Share, on Courts, Players and a scheduled game's page, shows a QR code that opens the game in the phone's browser when scanned,
   and a button to send the same link in a text. The code is made on the phone, with no outside service
 - The logo on Home is a button: it presses in and a QR code for the app itself pops up, so it works with no game going.
@@ -43,7 +45,7 @@ The line under the name on the home screen changes every 15 minutes; edit the li
   "Send a copy to a helper" shares a link that adds the group to another phone (or paste it under
   "Add a group someone shared with you", e.g. into the home screen app on iPhone). Groups never go to the database.
 - Same name twice: the place shows with a game's name, so "Tuesday" at Barney Farms and "Tuesday" at MN are easy to
-  tell apart. A second game with the same name at the same place (or with no place) on the same day has to pick
+  tell apart. Among the games on your phone, a second one with the same name at the same place (or with no place) on the same day has to pick
   another name, and the app offers a free one
 - Games to 11, win by 2 by default. Setting up a game (or a group) you can switch it to win by 1; the organizer
   can change it during the game with the switch under the round on the Courts tab
