@@ -103,11 +103,16 @@ has a name picked (the name button at the top right, the same one used for alert
   court and change the lineup (late arrivals, who left, courts, reshuffles) from their own phone.
 - **Everyone else** (not let in, or not in the game) can watch but not change anything.
 
-A phone is linked to a player when it opens the game with that player's name picked. **Two phones with
-the same name:** the first phone to open the game as that player gets it; the second can only watch and
-is told the name is taken. If that's the wrong phone (someone picked your name, or you switched
-phones), the organizer taps **Reset phone** next to that player: the old phone is unlinked for the rest
-of the game and the next phone that opens the game with that name gets it.
+**Which one are you?** If a phone's name matches one player in the game and no other name is close, that's who it is.
+If there's no match, or there are close names (Tom and Tom P), the app asks and shows that game's names to tap. The
+answer is kept on that phone for that game (`dinkduck.picks`) and decides which games are highlighted, which player the
+phone is linked to and whose alerts it gets. "I'm not on this list" means just watching; it asks again only if a
+matching name is added later. To change the answer: settings, under your name.
+
+**A name another phone has** shows as taken. The first phone to pick a player gets the link; a second phone of the
+same person can still follow along (highlights and alerts) but can't enter scores. If someone picked the wrong name, the
+organizer taps **Reset phone** next to that player in Game options (under "Someone picked the wrong name?" when everyone
+can edit): the old phone is asked again but can't edit for the rest of the game, and the next phone that picks that name gets it.
 
 The database rules enforce this, not just the screens. Games started before an update keep working
 until they clear at midnight.
@@ -142,6 +147,7 @@ nothing is sent until step 4.
    pick your name, tap the bell and allow notifications. Android: same from Chrome. "Send me a test alert", shown right after, checks it.
 
 How it works: when someone saves a score or starts a game, the app pings the Worker with the game id.
+The app saves each phone's alerts under its player's name in the game it follows, and the Worker matches on that name.
 The Worker reads that game, and alerts only players in it whose court or sit-out changed. Calling it
 twice does nothing extra. The bell turns alerts off on that phone until it's tapped again.
 
