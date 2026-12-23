@@ -2615,6 +2615,57 @@ async function shareLink(url, text) {
 setInterval(checkDay, 30_000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDay(); });
 
+// ---------- Updating itself ----------
+// A phone keeps the app running for days in the background, so coming back to it checks for a new version. sw.js saves
+// the whole new set first, then takes over; only then does the page reload, from that saved set, back to the same
+// spot. It never waits for the check, and it doesn't reload while anything would be lost (see inUse).
+const BACK_KEY = 'dinkduck.back'; // where to be after that reload, for this one time
+let saving = 0, savedAt = 0, touchedAt = 0, updateWait = null;
+for (const ev of ['pointerdown', 'keydown', 'input']) document.addEventListener(ev, () => { touchedAt = Date.now(); }, { capture: true, passive: true });
+// Count the saves on their way: a reload would drop one that hasn't arrived.
+function countSaves(st) {
+  for (const k of ['put', 'transact', 'update']) {
+    const send = st[k];
+    st[k] = (...a) => { saving++; return send(...a).finally(() => { saving--; savedAt = Date.now(); }); };
+  }
+  return st;
+}
+const halfTyped = () => [...$('#view').querySelectorAll('input')].some(el => el.value !== el.defaultValue);
+// The 3 seconds after a save leave time for the round alert that follows it (push.nudge).
+const inUse = () => !booted || document.hidden || !!screen || !!sheetState || pressing || spinning.size > 0 || typing() || halfTyped()
+  || saving > 0 || Date.now() - Math.max(savedAt, touchedAt) < 3000;
+// The files a page is made of, with their ?v= numbers. Same list, same version.
+const filesOf = doc => [...doc.querySelectorAll('script[src], link[href]')].map(el => el.getAttribute('src') || el.getAttribute('href')).join(' ');
+async function newVersionSaved() {
+  // The new sw.js takes over a moment before it has cleared the old set. Wait for that, or the old page is found below.
+  const sw = navigator.serviceWorker.controller;
+  if (sw && sw.state !== 'activated') await new Promise(done => sw.addEventListener('statechange', () => { if (sw.state === 'activated') done(); }));
+  // Opening the app may already have brought the new page; then there's nothing to reload for.
+  const saved = await caches.match('index.html').then(res => res?.text()).catch(() => null);
+  if (!saved || updateWait || filesOf(new DOMParser().parseFromString(saved, 'text/html')) === filesOf(document)) return;
+  const go = () => {
+    if (inUse()) return;
+    clearInterval(updateWait);
+    try { sessionStorage.setItem(BACK_KEY, JSON.stringify({ tab, y: window.scrollY })); } catch {}
+    location.reload();
+  };
+  updateWait = setInterval(go, 1000);
+  go();
+}
+function takeBack() {
+  try {
+    const b = JSON.parse(sessionStorage.getItem(BACK_KEY) || 'null');
+    sessionStorage.removeItem(BACK_KEY);
+    return b && ['home', 'live', 'standings', 'players'].includes(b.tab) ? b : null;
+  } catch { return null; }
+}
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('controllerchange', newVersionSaved);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) navigator.serviceWorker.getRegistration().then(reg => reg?.update()).catch(() => {}); // no signal: next time
+  });
+}
+
 // ---------- Boot ----------
 (async function boot() {
   renderBell();
@@ -2625,16 +2676,17 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
   if (params.get('addgroup')) { const u = new URL(location.href); u.searchParams.delete('addgroup'); history.replaceState(null, '', u); }
   let last = null;
   try { last = JSON.parse(localStorage.getItem(GAME_KEY) || 'null'); } catch {}
+  const back = takeBack(); // just reloaded for a new version
   const start = fromUrl && /^[\w-]{4,40}$/.test(fromUrl) ? fromUrl : last && last.day === today() ? last.id : null;
   // Draw the screen we're heading for now, not after the connection is set up. Taps wait for the store.
   if (start && !groupFromUrl) {
-    gameId = start; tab = 'live';
+    gameId = start; tab = back?.tab || 'live';
     const snap = loadSnap(start);
     if (snap) { S = snap.s; access = snap.access; }
   }
   document.body.inert = true; // only while the app's own files load; it never waits for the network to sign in
   render();
-  try { store = await createStore(); } finally { document.body.inert = false; }
+  try { store = countSaves(await createStore()); } finally { document.body.inert = false; }
   try { localStorage.removeItem('dinkduck.roster'); localStorage.removeItem('dinkduck.groups'); } catch {} // old saved-names list (this device only mode)
   const sync = $('#sync');
   let offTimer;
@@ -2648,9 +2700,10 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
     if (on && !on.planned && on.day === today()) { const id = screen.id; screen = null; if (sheetState) closeSheet(); openGame(id); tab = 'live'; window.scrollTo(0, 0); }
     if (!S || tab === 'live' || tab === 'home') render(); });
   openGame(groupFromUrl ? null : start);
-  if (gameId) tab = 'live';
+  if (gameId) tab = back?.tab || 'live';
   booted = true;
   render();
+  if (back) window.scrollTo(0, back.y);
   if (groupFromUrl) openSheet({ type: 'import', group: groupFromUrl });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   await refreshAlerts();
