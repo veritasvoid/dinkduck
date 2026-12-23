@@ -1400,7 +1400,6 @@ let shownSheet = null;
 function drawSheet(html) {
   const sh = $('#sheet'), { type } = sheetState;
   sh.classList.toggle('float', type === 'app-qr'); // just the code in the middle of the screen, not a panel from the bottom
-  $('#scrim').classList.toggle('haze', type === 'app-qr');
   settle(() => {
     if (sh.firstChild && shownSheet === type) return patch(sh, html);
     sh.innerHTML = html; sh.scrollTop = 0; shownSheet = type;

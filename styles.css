@@ -852,14 +852,8 @@ body.nogame nav.tabs { display: none; }
 }
 .sheet.float.show { transform: none; opacity: 1; }
 .sheet.float.dragging { transition: none; }
-/* No card: the code floats over a blurred Home. By day the haze behind it is light enough to scan against. At night
-   a soft glow does that job: it has to stay bright a little past the code's edge before it fades out. */
+/* No card: just the code with a soft glow around it, over Home as it is. The glow is what makes it scan, so it covers
+   whatever is behind the code and stays bright a little past its edge before it fades out. */
 .sheet.float .qr { position: relative; width: 100%; border-radius: 0; overflow: visible; background: none; box-shadow: none; }
 .sheet.float .qr svg { position: relative; }
 .sheet.float .qr::before { content: ''; position: absolute; inset: 0; border-radius: 48px; background: #f1efec; filter: blur(18px); box-shadow: 0 0 70px 14px rgba(241, 239, 236, 0.4); }
-.scrim.haze {
-  background: linear-gradient(to bottom, rgba(236, 234, 230, 0) var(--safe-t), rgba(236, 234, 230, 0.82) calc(var(--safe-t) + 120px));
-  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
-  -webkit-mask-image: linear-gradient(to bottom, transparent var(--safe-t), #000 calc(var(--safe-t) + 90px)); mask-image: linear-gradient(to bottom, transparent var(--safe-t), #000 calc(var(--safe-t) + 90px));
-}
-[data-theme="dark"] .scrim.haze { background: linear-gradient(to bottom, rgba(18, 19, 22, 0) var(--safe-t), rgba(18, 19, 22, 0.66) calc(var(--safe-t) + 120px)); }
