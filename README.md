@@ -9,8 +9,8 @@ The line under the name on the home screen changes every 15 minutes; edit the li
   A sun travels over the logo from sunrise to sunset with the sunrise and sunset times beside it, and a moon
   takes over at night (`sun.js`). Its look goes by how high the real sun is (hazy red low down, gold, then white-hot with rays), and the moon shows its real phase, whichever theme is on.
   Times are worked out from the phone's time zone, no location needed. The alerts bell and settings sit either side of the logo.
-- End the day: the organizer gets an End the day button at the very bottom of Courts, and after each full
-  rotation a card offers Keep playing or End the day. The Home tab at the bottom always comes back here; Courts is the live round
+- End the day: the organizer gets an End the day button at the very bottom of Courts. Once a full rotation is done it
+  becomes a small End button beside whoever is sitting out (centered under the courts when nobody is), and stays there. The Home tab at the bottom always comes back here; Courts is the live round
 - My places: each phone keeps its own list of places it plays at (add, rename, remove in settings,
   the gear button with your name), so a crew in another city never sees ours. Tap the house next to a place to
   make it your **home court**: it fills in on its own for a new game or group, and you pick another place from
