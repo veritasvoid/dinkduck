@@ -705,27 +705,25 @@ body.nogame nav.tabs { display: none; }
 #me-chip span { overflow: hidden; text-overflow: ellipsis; }
 .sum-sub { display: block; font-weight: 600; margin-top: 2px; }
 
-/* Courts tab: the round and Share link on one row, then the win-by switch and Game options */
-.round-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 12px; }
-/* One line tall: with no room left (small phone, large text, round 10 and up) the Live tag drops to a hidden second line */
-.round-now { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-width: 0; height: calc(34px * var(--ts)); overflow: hidden; margin-left: 4px; white-space: nowrap; }
-.round-now .n { font-size: calc(28px * var(--ts)); font-weight: 800; letter-spacing: -0.02em; line-height: calc(34px * var(--ts)); }
+/* Courts tab: win-by switch, Options and Share on one line, then the round number big enough to read from across a bench */
+.round-now { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 4px 16px; white-space: nowrap; }
+.round-now .n { font-size: min(calc(44px * var(--ts)), 12vw); font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; }
+.round-now .n b { font-weight: 800; color: var(--red); }
 .round-now .live { padding: 4px 12px; border-radius: 999px; box-shadow: var(--press-sm); }
-.round-top .chip { display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 44px; color: var(--ink); white-space: nowrap; }
-.round-top .chip svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .my-line { display: block; width: 100%; text-align: left; margin-bottom: 14px; padding: 8px 16px; border-radius: 16px; box-shadow: var(--press-sm); }
 .courts-now > * + * { margin-top: 16px; }
-.round-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px; }
+.round-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 16px; }
 .seg.short { border-radius: 18px; padding: 4px; gap: 4px; flex: 1 0 auto; max-width: 220px; }
 .seg.short button { min-height: 44px; border-radius: 14px; padding: 0 4px; white-space: nowrap; font-size: calc(14px * var(--ts)); }
-.round-tools .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: var(--ink); white-space: nowrap; }
+.round-tools .chip { display: inline-flex; align-items: center; justify-content: center; gap: 5px; flex: none; min-width: 44px; min-height: 44px; padding: 0 10px; color: var(--ink); white-space: nowrap; }
 .round-tools svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 
 /* End the day (organizer only): a button at the very bottom of Courts, then a small one beside whoever sits out once a full rotation is done */
 .btn.end-day { margin-top: 32px; }
 .sit-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .sit-row .chips { flex: 1; min-width: 0; }
-.end-chip { flex: none; min-width: 72px; min-height: 44px; color: var(--red); }
+.chip.end-chip { flex: none; min-width: 72px; min-height: 44px; background: #a5301a; color: #fff; }
+.end-chip:only-child { margin: 0 auto; min-width: 96px; }
 
 /* Game name: big, and glowing orange until it's filled in */
 .name-label { display: flex; align-items: center; gap: 10px; margin: 0 4px 10px; font-size: calc(18px * var(--ts)); font-weight: 800; }
@@ -748,7 +746,12 @@ body.nogame nav.tabs { display: none; }
   [data-text="large"] .home-live .row .pill { margin-left: auto; }
 }
 
-/* Small phones: the same trim at any text size, and Courts controls that stay on one row */
+/* Courts controls stay on one line: Share drops its word first, then Options */
+@media (max-width: 389px) { .round-tools .share span { display: none; } }
+@media (max-width: 359px) { .round-tools .opts span { display: none; } }
+@media (max-width: 460px) { [data-text="large"] .round-tools .chip span { display: none; } }
+
+/* Small phones: the same trim at any text size, tighter tables and score boxes */
 @media (max-width: 374px) {
   .score-row { gap: 10px; padding: 14px 12px; }
   .score-ctl { gap: 5px; }
@@ -758,8 +761,6 @@ body.nogame nav.tabs { display: none; }
   [data-text="large"] .score-row { flex-wrap: wrap; }
   [data-text="large"] .score-row .names { flex: 1 1 70%; }
   [data-text="large"] .score-ctl { margin-left: auto; }
-  .round-tools { gap: 10px 8px; }
-  .round-tools .chip { padding: 0 11px; }
   .score-row .names div { font-size: calc(16px * var(--ts)); }
   .table td, .table th { padding-left: 5px; padding-right: 5px; }
 }

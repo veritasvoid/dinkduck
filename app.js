@@ -962,19 +962,16 @@ function viewLive() {
     : mine ? `<div class="note my-line">${esc(me)}, you're on <b>Court ${mine.court}</b> this round.</div>`
     : r.byes.some(isMe) ? `<div class="note my-line">${esc(me)}, you're sitting out this round.</div>` : '';
   // A full rotation is the natural finish line. From then on the organizer has a small End button on the sitting-out
-  // line (or in that same spot when nobody sits). Until then it's the button at the very bottom.
+  // line (centered under the courts when nobody sits). Until then it's the button at the very bottom.
   const small = isOrganizer() && rotationDone(rounds);
   const endSmall = small ? '<button class="chip ghost end-chip" data-act="end" aria-label="End the day">End</button>' : '';
   const endBtn = isOrganizer() && !small ? '<button class="btn soft end-day" data-act="end">End the day</button>' : '';
   return `
-  <div class="round-top">
-    <div class="round-now"><span class="n">Round ${ci + 1}</span><span class="live caps"><i></i>Live</span></div>
-    ${SHARE_CHIP}
-  </div>
   ${roundTools()}
+  <div class="round-now"><span class="n">Round <b>${ci + 1}</b></span><span class="live caps"><i></i>Live</span></div>
   ${myLine}
   <section class="courts-now">${r.games.map((g, gi) => gameCard(g, ci, gi)).join('')}</section>
-  ${r.byes.length || endSmall ? `<section data-k="sit">${r.byes.length ? '<div class="sec-h"><span class="caps">Sitting out</span></div>' : ''}<div class="sit-row"><div class="chips">${r.byes.map(p => `<span class="chip sit" data-k="${ci}:${esc(p)}">${nm(p)}</span>`).join('')}</div>${endSmall}</div></section>` : ''}
+  ${r.byes.length || endSmall ? `<section data-k="sit">${r.byes.length ? '<div class="sec-h"><span class="caps">Sitting out</span></div>' : ''}<div class="sit-row">${r.byes.length ? `<div class="chips">${r.byes.map(p => `<span class="chip sit" data-k="${ci}:${esc(p)}">${nm(p)}</span>`).join('')}</div>` : ''}${endSmall}</div></section>` : ''}
   ${upcoming ? `<section data-k="next"><div class="sec-h"><span class="caps">Coming up</span><span class="xs muted">Changes if someone joins or leaves</span></div><div class="stack">${upcoming}</div></section>` : ''}
   ${done ? `<section data-k="past"><div class="sec-h"><span class="caps">Finished</span><span class="xs muted">Tap a game to fix its score</span></div><div class="stack">${done}</div></section>` : ''}
   ${endBtn}`;
@@ -991,14 +988,15 @@ function rotationDone(rounds) {
   return true;
 }
 
-// Under the round: win by 2 or 1 (anyone who can edit flips it), and the Game options button.
+// One line above the round: win by 2 or 1 (anyone who can edit flips it), Game options and Share.
+// Where the words don't all fit, Share and then Options show just their icon (styles.css).
 function roundTools() {
   const w = winByOf(S);
   const seg = canManage()
     ? `<div class="seg short" role="group" aria-label="Games to 11">${[2, 1].map(x => `<button data-live-win-by="${x}" class="${w === x ? 'on' : ''}">Win by ${x}</button>`).join('')}</div>`
     : `<span class="pill">To 11 · win by ${w}</span>`;
-  const opts = canManage() ? `<button class="chip ghost" data-act="options"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Game options</button>` : '';
-  return `<div class="round-tools">${seg}${opts}</div>`;
+  const opts = canManage() ? `<button class="chip ghost opts" data-act="options" aria-label="Game options"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>Options</span></button>` : '';
+  return `<div class="round-tools">${seg}${opts}${SHARE_CHIP}</div>`;
 }
 
 // Compact round card used for upcoming and finished rounds.
@@ -1019,7 +1017,7 @@ function roundCard(r, ri, kind) {
 }
 
 const loading = () => `<div class="empty"><div class="lg b">Loading game…</div></div>`;
-const SHARE_CHIP = '<button class="chip ghost" data-act="share"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>Share</button>';
+const SHARE_CHIP = '<button class="chip ghost share" data-act="share" aria-label="Share"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg><span>Share</span></button>';
 // Strip above the players list: jump back to the list of games, or share this game.
 function gameBar() {
   const others = todaysGames().filter(g => g.id !== gameId).length;
