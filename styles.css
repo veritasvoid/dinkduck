@@ -721,13 +721,11 @@ body.nogame nav.tabs { display: none; }
 .round-tools .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: var(--ink); white-space: nowrap; }
 .round-tools svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 
-/* End the day: a button at the very bottom of Courts, and a nudge after each full rotation (organizer only) */
+/* End the day (organizer only): a button at the very bottom of Courts, then a small one beside whoever sits out once a full rotation is done */
 .btn.end-day { margin-top: 32px; }
-.nudge { padding: 18px 20px; margin: 4px 0 16px; }
-.nudge-h { font-size: calc(18px * var(--ts)); }
-.nudge-p { margin: 4px 0 14px; }
-.nudge-b { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.nudge-b .btn { min-height: 48px; font-size: calc(15px * var(--ts)); padding: 0 10px; }
+.sit-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.sit-row .chips { flex: 1; min-width: 0; }
+.end-chip { flex: none; min-width: 72px; min-height: 44px; color: var(--red); }
 
 /* Game name: big, and glowing orange until it's filled in */
 .name-label { display: flex; align-items: center; gap: 10px; margin: 0 4px 10px; font-size: calc(18px * var(--ts)); font-weight: 800; }

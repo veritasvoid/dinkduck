@@ -961,19 +961,12 @@ function viewLive() {
   const myLine = !me ? `<button class="note my-line" data-act="who">Tap to pick your name, so your games stand out. Your phone remembers it.</button>`
     : mine ? `<div class="note my-line">${esc(me)}, you're on <b>Court ${mine.court}</b> this round.</div>`
     : r.byes.some(isMe) ? `<div class="note my-line">${esc(me)}, you're sitting out this round.</div>` : '';
-  // A full rotation is the one natural finish line: offer the organizer to end the day (once per rotation).
-  const played = currentIndex(rounds);
-  const rot = defaultRounds(activeIds(S).length, S.courts);
-  const nudgeKey = `${gameId}:${played}`;
-  const nudge = isOrganizer() && played > 0 && played % rot === 0 && nudgeSeen() !== nudgeKey
-    ? `<section class="card nudge" role="status">
-      <div class="b nudge-h">🏁 That's a full rotation</div>
-      <p class="xs muted nudge-p">${played} rounds played, so everyone has had a fair turn. Keep going, or call it a day?</p>
-      <div class="nudge-b"><button class="btn plain" data-nudge-keep="${esc(nudgeKey)}">Keep playing</button><button class="btn" data-act="end">End the day</button></div>
-    </section>` : '';
-  const endBtn = isOrganizer() ? `<button class="btn soft end-day" data-act="end">End the day</button>` : '';
+  // A full rotation is the natural finish line. From then on the organizer has a small End button on the sitting-out
+  // line (or in that same spot when nobody sits). Until then it's the button at the very bottom.
+  const small = isOrganizer() && rotationDone(rounds);
+  const endSmall = small ? '<button class="chip ghost end-chip" data-act="end" aria-label="End the day">End</button>' : '';
+  const endBtn = isOrganizer() && !small ? '<button class="btn soft end-day" data-act="end">End the day</button>' : '';
   return `
-  ${nudge}
   <div class="round-top">
     <div class="round-now"><span class="n">Round ${ci + 1}</span><span class="live caps"><i></i>Live</span></div>
     ${SHARE_CHIP}
@@ -981,14 +974,22 @@ function viewLive() {
   ${roundTools()}
   ${myLine}
   <section class="courts-now">${r.games.map((g, gi) => gameCard(g, ci, gi)).join('')}</section>
-  ${r.byes.length ? `<section data-k="sit"><div class="sec-h"><span class="caps">Sitting out</span></div><div class="chips">${r.byes.map(p => `<span class="chip sit" data-k="${ci}:${esc(p)}">${nm(p)}</span>`).join('')}</div></section>` : ''}
+  ${r.byes.length || endSmall ? `<section data-k="sit">${r.byes.length ? '<div class="sec-h"><span class="caps">Sitting out</span></div>' : ''}<div class="sit-row"><div class="chips">${r.byes.map(p => `<span class="chip sit" data-k="${ci}:${esc(p)}">${nm(p)}</span>`).join('')}</div>${endSmall}</div></section>` : ''}
   ${upcoming ? `<section data-k="next"><div class="sec-h"><span class="caps">Coming up</span><span class="xs muted">Changes if someone joins or leaves</span></div><div class="stack">${upcoming}</div></section>` : ''}
   ${done ? `<section data-k="past"><div class="sec-h"><span class="caps">Finished</span><span class="xs muted">Tap a game to fix its score</span></div><div class="stack">${done}</div></section>` : ''}
   ${endBtn}`;
 }
 
-const NUDGE_KEY = 'dinkduck.rotationNudge';
-const nudgeSeen = () => { try { return localStorage.getItem(NUDGE_KEY) || ''; } catch { return ''; } };
+// Has everyone had a full turn? Remembered per game, so the End button stays put when a late arrival makes the
+// rotation longer or a score is cleared. Starting over begins again.
+const ROTATION_KEY = 'dinkduck.rotationDone';
+function rotationDone(rounds) {
+  const key = `${gameId}:${S.createdAt}`;
+  try { if (localStorage.getItem(ROTATION_KEY) === key) return true; } catch {}
+  if (currentIndex(rounds) < defaultRounds(activeIds(S).length, S.courts)) return false;
+  try { localStorage.setItem(ROTATION_KEY, key); } catch {}
+  return true;
+}
 
 // Under the round: win by 2 or 1 (anyone who can edit flips it), and the Game options button.
 function roundTools() {
@@ -1946,7 +1947,6 @@ document.addEventListener('click', e => {
   if (d.tab) {
     if (d.tab === tab && !screen) return window.scrollTo({ top: 0, behavior: isCalm() ? 'auto' : 'smooth' }); // already here: back to the top
     tab = d.tab; lateHint = null; screen = null; window.scrollTo(0, 0); render(true); return; }
-  if (d.nudgeKeep) { try { localStorage.setItem(NUDGE_KEY, d.nudgeKeep); } catch {} return render(true); }
   if (d.useName) { draft.name = d.useName; shownHtml = null; return render(true); }
   if (d.month) { calMonth = d.month; return render(true); }
   if (d.day) { draft.when = 'later'; draft.day = d.day; closeDrops(); return render(true); }
@@ -2288,8 +2288,24 @@ function patchGame(patch, msg) {
   savePending();
   applyPatch(g, patch);
   closeSheet();
+  toTop();
   render(true);
   sendPending(key, msg);
+}
+// After a score the page is at its top, with the matchup in view. iPhones move the page to make room for the keyboard
+// and again while it slides away, so hold the top until that's over, unless a finger takes the page first.
+function toTop() {
+  const until = performance.now() + 700;
+  let touched = false;
+  const stop = () => { touched = true; };
+  const on = ['touchstart', 'wheel'];
+  on.forEach(t => window.addEventListener(t, stop, { passive: true, once: true }));
+  const view = shownView;
+  (function hold() {
+    if (!touched && shownView === view && window.scrollY) window.scrollTo(0, 0);
+    if (!touched && shownView === view && performance.now() < until) return requestAnimationFrame(hold);
+    on.forEach(t => window.removeEventListener(t, stop));
+  })();
 }
 function sendPending(key, msg) {
   const item = pending[key], [id, ri, gi] = key.split(':');
